@@ -91,7 +91,9 @@ test('零选择启动，未安装 CLI 时仍可直接用主会话', (t) => {
   const { show, aw, fail } = fixture(t, [])
   assert.deepEqual(show().available, [])
   assert.equal(show().defaults.primary, 'auto')
-  assert.match(aw('doctor'), /主会话/)
+  const diagnostics = aw('doctor')
+  assert.match(diagnostics, /主会话/)
+  assert.match(diagnostics, /Comet CLI \d+\.\d+\.\d+/)
   assert.match(fail('run', 'research', 'task.md'), /未检测到/)
 })
 test('自动识别 9 个 CLI，普通配置与派发不触发模型查询', (t) => {

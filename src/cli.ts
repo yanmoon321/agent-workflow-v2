@@ -184,7 +184,7 @@ async function main() {
         )
           issues.push('请执行 update --codex-hooks 以注册工具 ' + tool)
       }
-      console.log('Comet Native ' + cometVersion, cometBin)
+      console.log('Comet CLI ' + cometVersion, cometBin)
       for (const [stage, commands] of Object.entries(c.checks)) {
         for (const [exe] of commands ?? []) {
           if (

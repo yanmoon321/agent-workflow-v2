@@ -1,6 +1,20 @@
 # agent-workflow
 
-一次安装提供两个命令。用 `comet` 运行官方工作流，用 `agent-workflow` 把主会话写好的任务书派给本机 CLI。两者可以单独使用。
+agent-workflow 将 Git 项目中的任务按角色派给本机已安装的 AI 命令行工具。安装包同时提供 [Comet 官方 CLI](https://github.com/rpamis/comet) 和 `agent-workflow`，两个命令可以配合使用，也可以独立运行。
+
+## 如何协作
+
+| 谁来做 | 负责什么 |
+| --- | --- |
+| Comet | 管理需求、规格、流程状态、复验和归档。用 `comet status` 查看变更进度 |
+| 主会话 | 按官方指引推进工作。需要派发时编写任务书、选取上下文，收到报告后核对改动和证据，决定下一步 |
+| `agent-workflow` | 按角色启动本机 CLI，跟踪运行状态、收集报告、支持退回重派。用 `agent-workflow status --active --json` 查找待处理的派发 |
+
+在对话中可以这样安排任务。
+
+> 用 Comet 跟进这个需求，把接口实现和只读审查分开。请核对测试结果和实际改动，再决定是否需要返工。
+
+执行者按任务书交回结果。主会话核实证据后，按 Comet 当前步骤的要求继续。收取派发报告不会自动推进 Comet 流程。
 
 ## 安装
 
@@ -10,21 +24,23 @@
 npm install --global --offline --ignore-scripts ./agent-workflow-2.4.0.tgz
 ```
 
-安装包包含 @rpamis/comet 0.5.9。已有独立的 `comet` 时，使用单独的 npm 安装前缀或保留原环境，避免覆盖已有命令。两个命令都需要在宿主的 PATH 中可用。
+安装包包含 `@rpamis/comet` 0.5.9，`comet` 命令直接运行官方程序。已有独立的 `comet` 时，可在安装前选择单独的 npm 前缀，避免命令冲突。一起使用时，确保宿主能在 PATH 中找到这两个命令。
 
-在项目根目录由主会话完成初始化。已有 Comet 的项目只需 `agent-workflow init`。新项目一起接入时用以下命令。
+在 Git 仓库根目录，由主会话按项目情况初始化。
 
-```sh
-agent-workflow init --comet
-```
+| 项目情况 | 命令 |
+| --- | --- |
+| 同时接入派发器和 Comet | `agent-workflow init --comet` |
+| 已接入 Comet，或只需要派发 | `agent-workflow init` |
+| 已有派发器，想补装 Comet 技能 | `comet init` |
 
-这会先安装派发配置，再调用官方 `comet init`。已有平台信息时，AI 可在 `--` 后直接传递官方初始化选项。可用选项见 `comet init --help`。平台、工作流和技能安装由官方处理，派发器不预设平台。离线安装覆盖两个命令本身。官方初始化可能联网安装额外组件，例如同时选择两种流程时会尝试全局安装缺少的 OpenSpec。宿主加载项目指引后，用户直接在对话中提出需求即可。
+`--comet` 会先配置派发器，再调用官方 `comet init`。主会话可以在 `--` 后传入官方初始化选项，详见 `comet init --help`。平台、Native 或 Classic 工作流及技能安装由 Comet 处理。两个命令可以离线安装，官方初始化可能联网获取额外组件。例如，同时选择两种流程时会尝试全局安装缺少的 OpenSpec。
 
 ## 日常使用
 
-- 使用 Comet 时，主会话遵循官方技能和当前动作要求。只在需要派发时准备任务书、选择相关材料、核对结果。工作流记录、复验、恢复和归档走官方命令。
-- 派发默认沿用本机 CLI 配置。需要调整时直接告诉 AI，例如“以后让本机的 Claude 做审查”。主会话按[项目协作指引](templates/WORKFLOW.md)查改配置并复核，无需每次选模型。
-- 接手时分别查看 `comet status` 和 `agent-workflow status --active --json`。前者显示官方流程，后者定位派发记录、报告和返工情况。
+派发默认沿用各 CLI 的模型和档位。要调整分工，直接告诉 AI，例如“以后让本机的 Claude 做审查”。主会话按[项目协作指引](templates/WORKFLOW.md)查改配置并复核，无需每次选模型。
+
+下面是主会话派发、收取报告和查看近期任务时使用的命令。接手时可按任务编号找到对应的工作树、报告和返工记录。
 
 ```sh
 agent-workflow run build tasks/change.md
