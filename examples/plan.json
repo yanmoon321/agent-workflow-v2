@@ -1,0 +1,6 @@
+{
+  "summary": "在仓库根目录新增 welcome.txt，内容只含 Welcome 和一个换行。不得修改其他业务文件。",
+  "acceptance": [
+    "welcome.txt 的 UTF-8 文本恰好为 Welcome 后接 LF。"
+  ]
+}

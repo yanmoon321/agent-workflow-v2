@@ -1,0 +1,25 @@
+{
+  "summary": "分别创建 hello.txt、bye.txt。集成时复核两个文件，其他业务文件保持不变。",
+  "acceptance": [
+    "hello.txt 只有一行 Hello。",
+    "bye.txt 只有一行 Bye。"
+  ],
+  "children": [
+    {
+      "name": "hello",
+      "task": "只写 hello.txt 并读回验证。",
+      "covers": [
+        "A1"
+      ],
+      "depends_on": []
+    },
+    {
+      "name": "bye",
+      "task": "只写 bye.txt 并读回验证。",
+      "covers": [
+        "A2"
+      ],
+      "depends_on": []
+    }
+  ]
+}

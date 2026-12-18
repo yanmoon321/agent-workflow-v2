@@ -1,0 +1,97 @@
+import { execFileSync, spawnSync } from 'node:child_process'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+import { createHash } from 'node:crypto'
+import { git, type Repo } from './core.js'
+
+export function stamp(pid: number) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return ''
+  try {
+    const win = process.platform === 'win32'
+    return execFileSync(
+      win ? 'powershell.exe' : 'ps',
+      win
+        ? [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            '[Diagnostics.Process]::GetProcessById(' + pid + ').StartTime.ToUniversalTime().Ticks',
+          ]
+        : ['-p', String(pid), '-o', 'lstart='],
+      { encoding: 'utf8', windowsHide: true, timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] },
+    ).trim()
+  } catch {
+    return ''
+  }
+}
+export function live(pid: number, started?: string) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== 'ESRCH'
+  }
+  if (!started) return true
+  const now = stamp(pid)
+  return !now || started === now
+}
+export function stopTree(pid: number) {
+  if (process.platform === 'win32')
+    spawnSync('taskkill.exe', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 6000 })
+  else
+    try {
+      process.kill(-pid, 'SIGTERM')
+    } catch {
+      /* already exited */
+    }
+}
+
+// Include pre-existing untracked files, staged blobs and the worktree's actual bytes.
+export function snapshot(r: Repo) {
+  const digest = createHash('sha256')
+  const raw = git(r.root, 'diff', '--cached', '--raw', '--no-abbrev', '-z')
+  digest.update(raw).update('\0')
+  const names = git(r.root, 'ls-files', '--modified', '--deleted', '--others', '--exclude-standard', '-z')
+  const buf = Buffer.allocUnsafe(128 * 1024)
+  for (const n of new Set(names.split('\0').filter(Boolean))) {
+    const p = path.join(r.root, n),
+      st = fs.lstatSync(p, { throwIfNoEntry: false })
+    digest.update(JSON.stringify([n, st?.mode, st?.size]))
+    if (st?.isSymbolicLink()) digest.update(fs.readlinkSync(p))
+    else if (st?.isFile()) {
+      const fd = fs.openSync(p, 'r')
+      try {
+        let read
+        while ((read = fs.readSync(fd, buf)) > 0) digest.update(buf.subarray(0, read))
+      } finally {
+        fs.closeSync(fd)
+      }
+    }
+  }
+  return digest.digest('hex')
+}
+export function classify(stderr: string) {
+  const line =
+    stderr
+      .trim()
+      .split(/\r?\n/)
+      .at(-1)
+      ?.replace(/\x1b\[[\d;]*m/g, '')
+      .trim() ?? ''
+  if (
+    /^(?:AGY_ERROR:|ERROR[: ]+|stream (?:error|disconnected)|unexpected status|429\b|RESOURCE_EXHAUSTED|(?:you.ve hit your |you (?:have )?exceeded your |individual )?(?:usage limit|rate limit|quota)|insufficient_quota)/i.test(
+      line,
+    ) &&
+    /\b429\b|RESOURCE_EXHAUSTED|rate[ _-]limit|usage[ _-]limit|(?:quota[ _-](?:exceeded|reached|exhausted))|insufficient_quota|exceeded your.*quota/i.test(
+      line,
+    )
+  )
+    return 'quota'
+  if (
+    /^(?:error[: ]+)?(?:(?:the |selected |requested )?model\b.*\bat capacity|capacity|server busy|overloaded|temporarily unavailable)(?:[ .,:!]|$)/i.test(
+      line,
+    )
+  )
+    return 'capacity'
+  return 'error'
+}
