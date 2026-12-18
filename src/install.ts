@@ -1,11 +1,25 @@
+import {
+  upgradePlatformKeys,
+  hasConfig,
+  hasYaml,
+  saveProject,
+  readProject,
+  localYaml,
+  readLocal,
+  saveLocal,
+} from './yaml-config.js'
+import { jsonSchema } from './schema.js'
+import type { Host } from './hosts.js'
 import { hostArg, hosts, hostStatus, syncHost } from './hosts.js'
 import { snapshot } from './runtime.js'
 import { active, jobs, pending } from './dispatch.js'
 import { rule } from './session.js'
+import { introduce } from './settings.js'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import {
+  roleDefaults,
   type Repo,
   type Stage,
   type Config,
@@ -63,6 +77,10 @@ const block = [
   '直接沿用本机 CLI 默认值。问分工时查 agent-workflow config show --json，查询模型按需加 --models。Comet 流程遵循官方技能。',
   end,
 ].join('\n')
+const oldDispatchRule =
+  '主会话在动手实现前检查派发。能独立交付、验收明确且有可用执行器的实现，先写项目内任务书并实际运行 agent-workflow run build <任务书路径> --wait，单个任务也适用。' +
+  '命令直接返回报告，核对差异并复验。后台任务才需要 agent-workflow wait <编号>。小改、只读咨询、用户明确直做、无可用执行器或当前流程要求特定身份时直接按要求处理。'
+const oldDispatchBlock = block.replace(rule, oldDispatchRule)
 const priorBlock = previousBlock.replace('status --active --json。', 'status。')
 const manifest = meta + '/install.json'
 type Plan = {
@@ -79,7 +97,7 @@ type Plan = {
   matcher?: string
 }
 const assets: Record<string, string> = {
-  [meta + '/config.json']: 'config.json',
+  [meta + '/config.schema.json']: 'config.schema.json',
   ...Object.fromEntries(
     ['build', 'research', 'review', 'final', 'architect', 'spec-review'].map((k) => [
       meta + '/roles/' + k + '.md',
@@ -95,6 +113,29 @@ const assets: Record<string, string> = {
     ),
   ),
 }
+const skillBase = (host?: Host) => (host === 'claude' ? '.claude' : '.agents') + '/skills/agent-workflow/'
+const skillAssets = ['SKILL.md', 'agents/openai.yaml']
+function syncSkill(r: Repo, plan: Plan, host?: Host, remove = false) {
+  const base = skillBase(host)
+  const main = file(r.root, base + 'SKILL.md')
+  if (!remove && fs.existsSync(main) && !plan.assets[base + 'SKILL.md']) return
+  for (const name of skillAssets) {
+    const rel = base + name,
+      dst = file(r.root, rel)
+    const existing = fs.existsSync(dst) ? text(dst).replace(/\r\n/g, '\n') : undefined
+    if (existing !== undefined && hash(existing) !== plan.assets[rel]) {
+      if (name === 'SKILL.md' && !remove) return
+      continue
+    }
+    if (remove) {
+      if (existing !== undefined && plan.assets[rel]) fs.unlinkSync(dst)
+      continue
+    }
+    const body = text(path.resolve(templates, '../skills/agent-workflow', name)).replace(/\r\n/g, '\n')
+    if (existing !== body) save(dst, body)
+    plan.assets[rel] = hash(body)
+  }
+}
 function gitHooks(r: Repo, remove: boolean) {
   for (const stage of stages) {
     const dst = git(r.root, 'rev-parse', '--path-format=absolute', '--git-path', 'hooks/' + stage)
@@ -104,19 +145,58 @@ function gitHooks(r: Repo, remove: boolean) {
       continue
     }
     const content =
-      '#!/bin/sh\n# managed by agent-workflow\nif [ -f .agent-workflow/config.json ]; then\n  agent-workflow check ' +
+      '#!/bin/sh\n# managed by agent-workflow\nif [ -f .agent-workflow/config.yaml ] || [ -f .agent-workflow/config.json ]; then\n  agent-workflow check ' +
       stage +
       '\nfi\n'
     const existing = fs.lstatSync(dst, { throwIfNoEntry: false })
     if (existing) {
-      if (existing.isFile() && text(dst) === content) {
+      const legacy = content.replace('[ -f .agent-workflow/config.yaml ] || ', '')
+      if (existing.isFile() && [legacy, content].includes(text(dst))) {
         if (remove) fs.unlinkSync(dst)
+        else if (text(dst) === legacy) save(dst, content, 0o755)
       } else console.warn('保留现有钩子 ' + stage)
     } else if (!remove) save(dst, content, 0o755)
   }
 }
-export function install(r: Repo, action: string, args: string[], initial?: Config) {
+function outstanding(r: Repo) {
+  // Project settings are part of the evidence snapshot. Do not invalidate an outstanding delivery.
+  const local = jobs(r).filter((j) => j.root === r.root && pending(j))
+  let digest: string | undefined
+  return (
+    local.find(active) ??
+    local.find(
+      (j) =>
+        (j.status === 'review' || j.status === 'done') &&
+        j.snapshot &&
+        j.snapshot === (digest ??= snapshot(r)),
+    )
+  )
+}
+
+// Copy durable data once. Old versions keep their originals, never live locks or approval tickets.
+function migrateState(r: Repo) {
+  const state = path.join(r.shared, 'agent-workflow')
+  const marker = path.join(r.state, 'migrated')
+  if (!fs.lstatSync(state, { throwIfNoEntry: false })?.isDirectory() || fs.existsSync(marker)) return
+  locked(r.state, () => {
+    if (fs.existsSync(marker)) return
+    if (jobs({ ...r, state }).some(active)) throw Error('旧版派发仍在运行，结束后再更新')
+    for (const name of ['local.json', 'executor.json', 'executors.json', 'runs', 'hosts']) {
+      const src = path.join(state, name)
+      if (!fs.existsSync(src)) continue
+      fs.cpSync(src, file(r.state, name), {
+        recursive: true,
+        force: false,
+        filter: (f) => !fs.lstatSync(f).isSymbolicLink(),
+      })
+    }
+    save(marker, '2.4.1\n')
+  })
+}
+
+export function install(r: Repo, action: string, args: string[], initial?: Config, claudeSkill = false) {
   const host = hostArg(args, action === 'init')
+  r = { ...r, host }
   if (process.env.AGENT_WORKFLOW_WORKER) throw Error('执行者不管理项目接入')
   const m = file(r.root, manifest),
     agents = file(r.root, 'AGENTS.md'),
@@ -136,9 +216,22 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
         createdAgents: !fs.existsSync(agents),
         createdHooks: !fs.existsSync(hooks),
       }
-  if (!remove && !initial && !fs.existsSync(file(r.root, meta + '/config.json')))
-    throw Error('缺少配置，请先使用 init 选择策略')
-  const cfg = remove ? undefined : (initial ?? config(r.root))
+  if (!remove && !initial && !hasConfig(r.root)) throw Error('缺少配置，请先使用 init 选择策略')
+  if (!remove) {
+    migrateState(r)
+    const busy = exists && outstanding(r)
+    if (busy) {
+      console.warn(
+        '已保留当前项目文件。请先处理派发 ' +
+          busy.id +
+          '，再运行 agent-workflow ' +
+          action +
+          ' 更新项目接入。',
+      )
+      return 'deferred'
+    }
+  }
+  const cfg = remove ? undefined : (initial ?? config(r))
   const matcher = cfg ? toolMatcher(cfg.preferences.confirmTools) : plan.matcher
   if (!remove && args.includes('--codex-hooks') && plan.hosts?.codex) {
     syncHost(r, 'codex', plan, true)
@@ -180,14 +273,34 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
   if (!remove) {
     plan.git ||= args.includes('--git-hooks')
   }
+  if (!remove && !hasYaml(r)) {
+    const project = initial ?? readProject(r)
+    if (!initial) {
+      // 2.4.1 generated a project-wide 60 minute limit. Local overrides stay separate.
+      if (project.defaults.timeoutMinutes === 60) project.defaults.timeoutMinutes = null
+      for (const role of Object.values(project.roles)) {
+        Object.assign(role, { ...roleDefaults, ...role })
+      }
+      if (
+        project.documents.handoff === 'docs/HANDOFF.md' &&
+        !fs.existsSync(file(r.root, project.documents.handoff))
+      )
+        project.documents.handoff = 'auto'
+    }
+    if (!fs.existsSync(localYaml(r)) && fs.existsSync(path.join(r.state, 'local.json')))
+      saveLocal(r, readLocal(r))
+    saveProject(r.root, project)
+  } else if (!remove && !fs.existsSync(localYaml(r)) && fs.existsSync(path.join(r.state, 'local.json'))) {
+    saveLocal(r, readLocal(r))
+  }
+  if (!remove) upgradePlatformKeys(r)
   const entries = assets
   for (const name of Object.keys(entries)) file(r.root, name)
   for (const [name, src] of Object.entries(entries)) {
-    if (!remove && !plan.full && !['config.json', 'WORKFLOW.md'].includes(src)) continue
+    if (!remove && !plan.full && !['config.schema.json', 'WORKFLOW.md'].includes(src)) continue
     if (cfg && src.startsWith('roles/') && !Object.hasOwn(cfg.roles, path.basename(src, '.md'))) continue
     const dst = file(r.root, name)
     if (fs.existsSync(dst)) {
-      if (!remove && name === meta + '/config.json') continue
       const normalized = text(dst).replace(/\r\n/g, '\n')
       if (hash(normalized) !== plan.assets[name]) {
         console.warn('保留现有文件 ' + name)
@@ -199,19 +312,19 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
       }
     } else if (remove) continue
     const content =
-      name === meta + '/config.json' && initial
-        ? json(initial) + '\n'
-        : text(path.join(templates, src)).replace(/\r\n/g, '\n')
+      src === 'config.schema.json' ? jsonSchema() : text(path.join(templates, src)).replace(/\r\n/g, '\n')
     if (!fs.existsSync(dst) || hash(content) !== plan.assets[name]) save(dst, content)
-    if (name !== meta + '/config.json') plan.assets[name] = hash(content)
+    plan.assets[name] = hash(content)
   }
   const exact = plan.agents
     ? [
         block,
+        oldDispatchBlock,
         oldBlock,
         previousBlock,
         priorBlock,
         oldBlock.replace('status --active --json。', 'status。'),
+        oldDispatchBlock.replace('status --active --json。', 'status。'),
         block.replace('status --active --json。', 'status。'),
       ]
         .flatMap((s) => [s, s.replace(/\n/g, '\r\n')])
@@ -240,6 +353,15 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
       fs.unlinkSync(hooks)
     else save(hooks, json(current))
   }
+  for (const target of ['codex', 'claude'] as const) {
+    if (
+      plan.assets[skillBase(target) + 'SKILL.md'] ||
+      (!remove &&
+        (skillBase(target) === skillBase(host ?? (claudeSkill ? 'claude' : undefined)) ||
+          (target === 'claude' && claudeSkill)))
+    )
+      syncSkill(r, plan, target, remove)
+  }
   if (plan.git) {
     if (
       remove &&
@@ -248,7 +370,7 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
         .some((entry) => {
           if (!entry.startsWith('worktree ')) return false
           const dir = entry.slice(9)
-          return path.relative(r.root, dir) !== '' && fs.existsSync(path.join(dir, meta, 'config.json'))
+          return path.relative(r.root, dir) !== '' && hasConfig(dir)
         })
     )
       console.warn('其他 worktree 仍配置了工作流，保留共享 Git 钩子')
@@ -267,10 +389,11 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
     console.log('已卸载。自定义文件、任务报告和实际文档保留。')
   } else {
     save(m, json(plan))
+    if (!exists && action === 'init') introduce(r, config(r))
     if (host) console.log('主会话接入', host, hostStatus(r, host).state, '。宿主可能要求信任或重开会话。')
     console.log(
-      '已配置项目。请检查 git diff 和新增文件。',
-      plan.codex ? 'Codex 钩子请在 /hooks 中核对。' : '可通过 AGENTS.md 与命令行使用。',
+      '项目接入已完成。',
+      plan.codex ? '可在 /hooks 中查看 Codex 钩子。' : '可通过 AGENTS.md 与命令行使用。',
     )
   }
 }
@@ -278,19 +401,14 @@ export function ensureHost(r: Repo, host: Parameters<typeof syncHost>[1]) {
   if (process.env.AGENT_WORKFLOW_WORKER) throw Error('执行者不管理项目接入')
   const m = file(r.root, manifest)
   if (!fs.existsSync(m)) throw Error('请先运行 agent-workflow init')
-  if (hostStatus(r, host).state !== 'missing') return hostStatus(r, host)
+  const status = hostStatus(r, host)
+  if (
+    status.state !== 'missing' &&
+    (status.state !== 'installed' || fs.existsSync(file(r.root, skillBase(host) + 'SKILL.md')))
+  )
+    return status
   return locked(r.state, () => {
-    // Project settings are part of the evidence snapshot. Do not invalidate an outstanding delivery.
-    const local = jobs(r).filter((j) => j.root === r.root && pending(j))
-    let digest: string | undefined
-    const busy =
-      local.find(active) ??
-      local.find(
-        (j) =>
-          (j.status === 'review' || j.status === 'done') &&
-          j.snapshot &&
-          j.snapshot === (digest ??= snapshot(r)),
-      )
+    const busy = outstanding(r)
     if (busy)
       return {
         ...hostStatus(r, host),
@@ -300,7 +418,8 @@ export function ensureHost(r: Repo, host: Parameters<typeof syncHost>[1]) {
       }
     const plan: Plan = parse(m)
     const before = json(plan)
-    syncHost(r, host, plan)
+    if (status.state === 'missing') syncHost(r, host, plan)
+    syncSkill(r, plan, host)
     if (before !== json(plan)) save(m, json(plan))
     return hostStatus(r, host)
   })
@@ -375,6 +494,5 @@ export function worktree(r: Repo, branch: string, dst: string, base = 'HEAD', ch
   if (fs.existsSync(target)) throw Error('目标目录已存在')
   git(r.root, 'worktree', 'add', '-b', branch, target, head)
   console.log(target, head)
-  if (!fs.existsSync(path.join(target, meta, 'config.json')))
-    console.warn('该提交中没有工作流配置，请在新 worktree 中单独 init。')
+  if (!hasConfig(target)) console.warn('该提交中没有工作流配置，请在新 worktree 中单独 init。')
 }

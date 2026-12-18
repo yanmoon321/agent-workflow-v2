@@ -1,34 +1,39 @@
-import * as fs from 'node:fs'
-import * as path from 'node:path'
-import { detected, providerNames } from './providers.js'
-import { file, meta, parse, templates, validateConfig, type Config, type Repo } from './core.js'
+import { hasConfig, data, templateYaml, normalizeProject } from './yaml-config.js'
+import { providerNames } from './providers.js'
+import { parse, roleDefaults, validateConfig, type Config, type Repo } from './core.js'
 
 export async function setup(r: Repo, args: string[]) {
-  const existing = file(r.root, meta + '/config.json')
   const index = args.indexOf('--config')
   const input = index < 0 ? null : args.splice(index, 2)[1]
   const i = args.indexOf('--preset')
   const choice = i < 0 ? 'minimal' : args.splice(i, 2)[1]
   if (!['minimal', 'multi-role'].includes(choice)) throw Error('请选择 minimal 或 multi-role')
-  console.log('本机可用通道', detected(r.state).join(', ') || '未检测到，主会话仍可直接处理任务')
-  if (fs.existsSync(existing)) {
-    if (input || i >= 0) throw Error('已有配置，请直接编辑 .agent-workflow/config.json，避免覆盖')
+  if (hasConfig(r.root)) {
+    if (input || i >= 0) throw Error('已有配置，请直接编辑 .agent-workflow/config.yaml，避免覆盖')
     return
   }
-  const c: Config = parse(path.join(templates, 'config.json'))
+  const c: Config = parse(templateYaml())
   if (choice === 'multi-role') {
     c.roles.architect = { description: '设计边界与技术方案', readOnly: true }
     c.roles['spec-review'] = { description: '复核需求、计划和验收条件', readOnly: true }
   }
   if (index >= 0) {
     if (!input) throw Error('请单独指定 --config <配置文件>')
-    const preset = parse(input)
+    const supplied = data(input)
+    const legacy = /\.json$/i.test(input)
+    if (legacy && supplied.providers) {
+      supplied.roles = { ...c.roles, ...supplied.roles }
+      supplied.defaults ??= {}
+      if (!supplied.defaults.platform && !supplied.defaults.primary && !supplied.defaults.executor)
+        supplied.defaults.platform = c.defaults.platform
+    }
+    const preset = normalizeProject(r, supplied, legacy)
     for (const key of Object.keys(preset)) if (!Object.hasOwn(c, key)) throw Error('未知配置项 ' + key)
     for (const key of ['defaults', 'documents', 'guards', 'checks', 'preferences'] as const)
       Object.assign(c[key], preset[key])
     for (const [name, v] of Object.entries(preset.providers ?? {})) {
-      if (!providerNames(r.state).includes(name)) throw Error('未知通道 ' + name)
-      c.providers[name] ??= { model: '', effort: '' }
+      if (!providerNames(r.state).includes(name)) throw Error('未知平台 ' + name)
+      c.providers[name] ??= {}
       Object.assign(c.providers[name], v)
     }
     for (const [role, v] of Object.entries(preset.roles ?? {})) {
@@ -36,5 +41,6 @@ export async function setup(r: Repo, args: string[]) {
       c.roles[role] = { ...(Object.hasOwn(c.roles, role) ? c.roles[role] : {}), ...v }
     }
   }
+  for (const name of Object.keys(c.roles)) c.roles[name] = { ...roleDefaults, ...c.roles[name] }
   return validateConfig(r.root, c)
 }

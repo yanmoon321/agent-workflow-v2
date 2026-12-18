@@ -1,3 +1,5 @@
+import type { Host } from './hosts.js'
+import { readProject, readLocal, data, templateYaml } from './yaml-config.js'
 import { builtin, firstDetected, providerNames, validName } from './providers.js'
 import { execFileSync } from 'node:child_process'
 import * as fs from 'node:fs'
@@ -8,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 export const cli = fileURLToPath(new URL('./cli.js', import.meta.url))
 export const templates = fileURLToPath(new URL('../templates/', import.meta.url))
 export const meta = '.agent-workflow'
+export const runtimeDir = meta + '/runtime'
 export function git(dir: string, ...args: string[]) {
   const result = execFileSync('git', ['-C', dir, ...args], {
     windowsHide: true,
@@ -18,12 +21,26 @@ export function git(dir: string, ...args: string[]) {
   return args.includes('-z') ? result : result.trim()
 }
 export function repo(cwd = process.cwd()) {
-  const root = fs.realpathSync(git(cwd, 'rev-parse', '--show-toplevel'))
-  const shared = fs.realpathSync(git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
-  const state = path.join(shared, 'agent-workflow')
-  return { root, shared, state }
+  const [top, common] = git(
+    cwd,
+    'rev-parse',
+    '--path-format=absolute',
+    '--show-toplevel',
+    '--git-common-dir',
+  ).split(/\r?\n/)
+  const root = fs.realpathSync(top),
+    shared = fs.realpathSync(common)
+  let home = root
+  if (path.relative(shared, path.join(root, '.git')) !== '') {
+    // A linked checkout shares the primary checkout's runtime. Never put it in a bare Git directory.
+    const first = git(root, 'worktree', 'list', '--porcelain', '-z')
+      .split('\0', 1)[0]
+      .slice('worktree '.length)
+    if (path.relative(shared, first) !== '') home = fs.realpathSync(first)
+  }
+  return { root, shared, state: file(home, runtimeDir) }
 }
-export type Repo = ReturnType<typeof repo>
+export type Repo = ReturnType<typeof repo> & { host?: Host }
 export function file(root: string, name: string) {
   if (!name || path.isAbsolute(name) || /[\r\n\0]/.test(name)) throw Error('需要项目相对路径')
   const dst = path.resolve(root, name),
@@ -67,7 +84,7 @@ export function save(f: string, s: string, mode = 0o600) {
   }
 }
 export function parse(f: string) {
-  return JSON.parse(text(f))
+  return /\.ya?ml$/i.test(f) ? data(f) : JSON.parse(text(f))
 }
 export function asset(root: string, name: string) {
   const local = file(root, meta + '/' + name)
@@ -76,21 +93,36 @@ export function asset(root: string, name: string) {
 export type Provider = string
 export type Route = {
   description?: string
-  primary?: Provider | null
+  platform?: Provider | null
   fallback?: Provider | null
   readOnly?: boolean
   model?: string
   effort?: string
 }
+export const roleReadOnly = (name: string, role: Route) =>
+  Boolean(role.readOnly || name === 'review' || name === 'final')
+export const roleDefaults = { platform: null, fallback: '', model: '', effort: '' } as const
+
+// An empty role fallback inherits the project setting. Explicit null opts out, as in older configs.
+export function roleFallback(defaults: Config['defaults'], role: Route) {
+  const inherited = role.fallback === undefined || role.fallback === ''
+  const selected = inherited ? defaults.fallback : role.fallback
+  return {
+    inherited,
+    provider: selected === (role.platform ?? defaults.platform) ? null : (selected ?? null),
+  }
+}
 export const stages = ['pre-commit', 'pre-merge-commit', 'post-merge', 'pre-push'] as const
 export type Stage = (typeof stages)[number]
 export type Config = {
   version: number
-  providers: Record<
-    Provider,
-    { model: string; effort: string; limit?: number; mode?: 'inherit' | 'auto' | 'accept-edits' }
-  >
-  defaults: { primary: Provider; fallback: Provider | null; capacityRetries: number; timeoutMinutes: number }
+  providers: Record<Provider, { limit?: number; mode?: 'inherit' | 'auto' | 'accept-edits' }>
+  defaults: {
+    platform: Provider
+    fallback: Provider | null
+    capacityRetries: number
+    timeoutMinutes: number | null
+  }
   roles: Record<string, Route>
   guards: {
     maxFiles?: number
@@ -98,7 +130,7 @@ export type Config = {
     subagentContextTokens?: number | null
     requireModel: boolean
   }
-  documents: { handoff: string; guide: string; noteBudgetKiB: number }
+  documents: { handoff: string; handoffDir?: string; guide: string; noteBudgetKiB: number }
   preferences: {
     autoReview: boolean
     coordinator: string
@@ -116,14 +148,13 @@ export type Config = {
   }
   checks: Partial<Record<Stage, string[][]>>
 }
-export function config(root: string): Config {
-  const r = repo(root)
-  const local = path.join(r.state, 'local.json')
-  return resolveConfig(r, fs.existsSync(local) ? parse(local) : {})
+export function config(root: string | Repo): Config {
+  const r = typeof root === 'string' ? repo(root) : root
+  return resolveConfig(r, readLocal(r))
 }
 export function resolveConfig(r: Repo, overrides: Record<string, unknown>) {
-  const c: Config = parse(file(r.root, meta + '/config.json'))
-  for (const name of providerNames(r.state)) c.providers[name] ??= { model: '', effort: '' }
+  const c = readProject(r)
+  for (const name of providerNames(r.state)) c.providers[name] ??= {}
   // Only the local user can change tool execution modes.
   c.providers.agy.mode = 'inherit'
   const dir = file(r.root, meta + '/roles')
@@ -135,15 +166,16 @@ export function resolveConfig(r: Repo, overrides: Record<string, unknown>) {
       }
     }
   let defaultId: string | undefined
-  const current = (id: string) => (id === 'auto' ? (defaultId ??= firstDetected(r.state) ?? 'auto') : id)
-  const sharedPrimary = current(c.defaults.primary)
+  const current = (id: string) =>
+    id === 'auto' ? (defaultId ??= firstDetected(r.state, r.host) ?? 'auto') : id
+  const sharedPrimary = current(c.defaults.platform)
   const original = Object.fromEntries(
-    Object.entries(c.roles).map(([name, role]) => [name, role.primary ?? sharedPrimary]),
+    Object.entries(c.roles).map(([name, role]) => [name, role.platform ?? sharedPrimary]),
   )
   for (const [key, value] of Object.entries(overrides)) {
     if (key === 'integrations.context' || key === 'integrations.learning') continue // Ignore old local options.
     if (
-      !/^(?:guards\.(?:maxFiles|maxCriteria|subagentContextTokens)|providers\.agy\.mode|defaults\.(?:primary|fallback|timeoutMinutes|capacityRetries)|preferences\.(?:stallMinutes|rethinkAfter)|providers\.[a-z][a-z0-9_-]*\.(?:model|effort|limit)|roles\.[a-zA-Z][a-zA-Z0-9_-]*\.(?:primary|fallback|model|effort))$/.test(
+      !/^(?:guards\.(?:maxFiles|maxCriteria|subagentContextTokens)|providers\.agy\.mode|defaults\.(?:platform|fallback|timeoutMinutes|capacityRetries)|preferences\.(?:stallMinutes|rethinkAfter)|providers\.[a-z][a-z0-9_-]*\.limit|roles\.[a-zA-Z][a-zA-Z0-9_-]*\.(?:platform|fallback|model|effort))$/.test(
         key,
       )
     )
@@ -160,18 +192,18 @@ export function resolveConfig(r: Repo, overrides: Record<string, unknown>) {
   }
   if (!['inherit', 'auto', 'accept-edits'].includes(c.providers.agy.mode!))
     throw Error('agy 的本机写入模式可选 inherit、auto、accept-edits')
-  c.defaults.primary = current(c.defaults.primary)
+  c.defaults.platform = current(c.defaults.platform)
   for (const [name, role] of Object.entries(c.roles)) {
     // A role's model and effort belong to the CLI they were configured for.
-    const id = role.primary ?? c.defaults.primary
+    const id = role.platform ?? c.defaults.platform
     for (const key of ['model', 'effort'] as const) {
       const local = overrides['roles.' + name + '.' + key]
       if (id !== original[name] && typeof local !== 'string') delete role[key]
       if (
         local &&
         typeof local === 'object' &&
-        'provider' in local &&
-        local.provider === id &&
+        'platform' in local &&
+        local.platform === id &&
         'value' in local
       )
         role[key] = local.value as string
@@ -180,33 +212,33 @@ export function resolveConfig(r: Repo, overrides: Record<string, unknown>) {
   return validateConfig(r.root, c)
 }
 export function validateConfig(root: string, c: Config) {
-  c.preferences = { ...parse(path.join(templates, 'config.json')).preferences, ...c.preferences }
+  c.preferences = { ...data(templateYaml()).preferences, ...c.preferences }
   const pref = c.preferences
   const num = (v: number, min = 1) => Number.isSafeInteger(v) && v >= min
   if (
     c.version !== 1 ||
-    !num(c.defaults.timeoutMinutes) ||
-    c.defaults.timeoutMinutes > 1440 ||
+    (c.defaults.timeoutMinutes !== null &&
+      (!num(c.defaults.timeoutMinutes) || c.defaults.timeoutMinutes > 1440)) ||
     !num(c.defaults.capacityRetries, 0) ||
     c.defaults.capacityRetries > 10 ||
     !num(c.documents.noteBudgetKiB)
   )
     throw Error('配置版本或限制值无效')
-  for (const name of Object.keys(c.providers)) if (!validName(name)) throw Error('无效通道 ' + name)
+  for (const name of Object.keys(c.providers)) if (!validName(name)) throw Error('无效平台 ' + name)
   for (const p of Object.values(c.providers))
     if (p.limit != null && !num(p.limit)) throw Error('可选并发上限必须是正整数')
   for (const n of [c.guards.maxCriteria, c.guards.maxFiles, c.guards.subagentContextTokens])
     if (n != null && !num(n)) throw Error('启用的任务规模和上下文阈值需要正整数')
   for (const role of [c.defaults, ...Object.values(c.roles)]) {
-    for (const p of [role.primary, role.fallback])
+    for (const p of [role.platform, role !== c.defaults && role.fallback === '' ? undefined : role.fallback])
       if (
         p != null &&
         !builtin(p) &&
         p !== 'generic' &&
         !Object.hasOwn(c.providers, p) &&
-        !(String(p) === 'auto' && role === c.defaults && p === c.defaults.primary)
+        !(String(p) === 'auto' && role === c.defaults && p === c.defaults.platform)
       )
-        throw Error('未知通道 ' + p)
+        throw Error('未知平台 ' + p)
     if (!role || typeof role !== 'object' || Array.isArray(role)) throw Error('角色配置无效')
     if ('readOnly' in role && typeof role.readOnly !== 'boolean') throw Error('readOnly 需要布尔值')
   }
@@ -232,12 +264,15 @@ export function validateConfig(root: string, c: Config) {
     if (!Object.hasOwn(c.roles, p) || ['review', 'final'].includes(p)) throw Error('无效的复查角色 ' + p)
   for (const name of Object.keys(c.roles))
     if (name === 'constructor' || !/^[a-z][a-z0-9_-]*$/i.test(name)) throw Error('无效角色名称')
-  for (const item of [...Object.values(c.providers), ...Object.values(c.roles)])
+  for (const item of Object.values(c.roles))
     for (const v of [item.model, item.effort])
       if (v != null && (typeof v !== 'string' || v.startsWith('-') || /[\n\r]/.test(v)))
         throw Error('模型或档位无效')
-  if (!c.defaults.primary || !Object.keys(c.roles).length) throw Error('请先运行 init 选择主通道')
-  for (const name of [c.documents.handoff, c.documents.guide]) {
+  if (!c.defaults.platform || !Object.keys(c.roles).length) throw Error('请先运行 init 选择主平台')
+  if (c.documents.handoffDir !== undefined) file(root, c.documents.handoffDir)
+  for (const name of c.documents.handoff === 'auto'
+    ? [c.documents.guide]
+    : [c.documents.handoff, c.documents.guide]) {
     file(root, name)
     if (!name.endsWith('.md')) throw Error('说明和交接文件须为 .md')
   }

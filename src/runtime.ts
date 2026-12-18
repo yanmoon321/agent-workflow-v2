@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { createHash } from 'node:crypto'
-import { git, type Repo } from './core.js'
+import { git, runtimeDir, type Repo } from './core.js'
 
 export function stamp(pid: number) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return ''
@@ -49,9 +49,20 @@ export function stopTree(pid: number) {
 // Include pre-existing untracked files, staged blobs and the worktree's actual bytes.
 export function snapshot(r: Repo) {
   const digest = createHash('sha256')
-  const raw = git(r.root, 'diff', '--cached', '--raw', '--no-abbrev', '-z')
+  // Ignore our changing job records only for this comparison. Keep the user's Git rules intact.
+  const paths = ['--', '.', ':(top,exclude)' + runtimeDir]
+  const raw = git(r.root, 'diff', '--cached', '--raw', '--no-abbrev', '-z', ...paths)
   digest.update(raw).update('\0')
-  const names = git(r.root, 'ls-files', '--modified', '--deleted', '--others', '--exclude-standard', '-z')
+  const names = git(
+    r.root,
+    'ls-files',
+    '--modified',
+    '--deleted',
+    '--others',
+    '--exclude-standard',
+    '-z',
+    ...paths,
+  )
   const buf = Buffer.allocUnsafe(128 * 1024)
   for (const n of new Set(names.split('\0').filter(Boolean))) {
     const p = path.join(r.root, n),

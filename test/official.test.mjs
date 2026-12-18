@@ -19,6 +19,10 @@ function fixture(t) {
     COMET_DAEMON: 'off', COMET_TASK: '', GIT_CONFIG_GLOBAL: path.join(home, 'gitconfig'),
     GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: '0', GIT_TERMINAL_PROMPT: '0',
   }
+  // These tests intentionally exercise host-neutral installation, even inside an AI shell.
+  for (const key of Object.keys(env)) {
+    if (/^(AGENT_WORKFLOW_|CODEX_SESSION_ID|CODEX_THREAD_ID|CLAUDECODE|CLAUDE_CODE_SESSION_ID|AGY_SESSION_ID|ANTIGRAVITY_SESSION_ID|GEMINI_CLI|GEMINI_SESSION_ID|COPILOT_SESSION_ID|CURSOR_AGENT|CURSOR_TRACE_ID|KIRO_SESSION_ID|QWEN_CODE_SESSION_ID|OPENCODE)/i.test(key)) delete env[key]
+  }
   function call(program, ...args) {
     const { status, stdout, stderr, error } = spawnSync(program, args, {
       cwd, env, windowsHide: true, encoding: 'utf8', timeout: 90000, maxBuffer: 8 * 1024 * 1024,

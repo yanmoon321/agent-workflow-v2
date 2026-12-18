@@ -181,7 +181,7 @@ function agyLine(line: string): Model[] {
 async function query(r: Repo, provider: string): Promise<Details> {
   const cmd = executable(provider, r.state)
   const run = (...args: string[]) => output(r.root, [...cmd, ...args])
-  if (provider === 'gpt') return codex(r.root, cmd)
+  if (provider === 'codex') return codex(r.root, cmd)
   if (provider === 'agy') {
     const [current, list] = await Promise.all([
       run('--print', '/model', '--output-format', 'json').catch(() => ''),

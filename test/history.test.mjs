@@ -32,7 +32,7 @@ test('模拟 52 周的多任务记录，按季度验证跨进程接续、返工�
   const cli = process.env.AW_CLI ?? path.join(import.meta.dirname, '../dist/cli.js')
   run('git', 'init', '-q', '-b', 'main')
   run(process.execPath, cli, 'init')
-  const data = path.join(elsewhere, '.git', 'agent-workflow')
+  const data = path.join(elsewhere, '.agent-workflow', 'runtime')
   const runs = path.join(data, 'runs')
   fs.mkdirSync(runs, { recursive: true })
   const epoch = Date.UTC(2024, 0, 1)

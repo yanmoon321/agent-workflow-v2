@@ -1,3 +1,4 @@
+import { latest, handoffHint } from './handoff.js'
 import { checkTask } from './policy.js'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -41,6 +42,10 @@ export function validate(r: Repo, kind: Kind, target: string) {
       return !v || v === s.trim() || /^(?:<[^>\n]+>|TODO|TBD|待补充|\.{3})$/i.test(v)
     })
     .map(([name]) => name)
+}
+export function handoffPrompt(r: Repo, target: string) {
+  const sectionsMap = sections(body(r, target))
+  return sectionsMap.get('新会话提示词')?.trim() ?? ''
 }
 export function notes(r: Repo, c: Config, topic?: string) {
   const idx = body(r, 'docs/AI-NOTES.md')
@@ -103,7 +108,7 @@ export function notes(r: Repo, c: Config, topic?: string) {
     console.log(changed ? '没有匹配本次改动的模块。' : '请在 docs/AI-NOTES.md 登记模块。')
   }
 }
-type Pending = { kind: Kind; target: string; prior: string; turn?: string; attempts: number }
+type Pending = { dated?: boolean; kind: Kind; target: string; prior: string; turn?: string; attempts: number }
 type Input = {
   hook_event_name: string
   session_id?: string
@@ -201,9 +206,9 @@ export function hook(r: Repo, c: Config, i: Input) {
         '，内置子代理偏好 ' +
         (c.preferences.nativeModel || '沿用宿主') +
         '。' +
-        '询问分工时查 agent-workflow config show --json，查询模型时按需加 --models。按项目 AGENTS.md 协作，接手时核对当前分支、agent-workflow status --active --json 和 ' +
-        c.documents.handoff +
-        '，以本轮用户要求为准。',
+        '询问分工时查 agent-workflow config show --json，查询模型时按需加 --models。按项目 AGENTS.md 协作，接手时核对当前分支、agent-workflow status --active --json。' +
+        handoffHint(r, c) +
+        '以本轮用户要求为准。',
     )
   }
   if (!i.session_id || i.agent_id || process.env.AGENT_WORKFLOW_WORKER) return {}
@@ -258,6 +263,17 @@ export function hook(r: Repo, c: Config, i: Input) {
       destination ||
       (!/参考|参照|根据|阅读|按照/.test(prompt) && names.length === 1 ? names[0] : c.documents[kind])
     ).trim()
+    if (kind === 'handoff' && target === 'auto') {
+      const last = latest(r, c)
+      save(
+        state,
+        json({ kind, target: last, prior: hash(body(r, last)), dated: true, turn: i.turn_id, attempts: 0 }),
+      )
+      return context(
+        '由主会话选择极短题名，执行 agent-workflow handoff "题名" 新建 HANDOFF 文档，按各节补全事实和提示词，再运行 agent-workflow validate handoff，把提示词原样附在回复中。\n' +
+          template(r, kind),
+      )
+    }
     if (!target.endsWith('.md')) return {}
     const tpl = template(r, kind)
     save(state, json({ kind, target, prior: hash(body(r, target)), turn: i.turn_id, attempts: 0 }))
@@ -271,8 +287,9 @@ export function hook(r: Repo, c: Config, i: Input) {
   if (event !== 'Stop' || !fs.existsSync(state)) return {}
   const p: Pending = parse(state)
   if (i.turn_id && p.turn && p.turn !== i.turn_id && !i.stop_hook_active) return {}
-  const missing = validate(r, p.kind, p.target)
-  const unchanged = hash(body(r, p.target)) === p.prior
+  const target = p.dated ? latest(r, c) : p.target
+  const missing = validate(r, p.kind, target)
+  const unchanged = p.dated ? target === p.target : hash(body(r, target)) === p.prior
   if (!unchanged && !missing.length) {
     if (p.kind === 'handoff') fs.rmSync(path.join(r.state, 'handoff', hash(r.root)), { force: true })
     fs.rmSync(state, { force: true })
@@ -280,7 +297,7 @@ export function hook(r: Repo, c: Config, i: Input) {
   }
   const reason =
     '[agent-workflow] ' +
-    p.target +
+    target +
     (unchanged ? ' 尚未更新。' : ' ') +
     (missing.length ? '请补齐：' + missing.join('、') : '请提供本轮真实进度。')
   if (i.stop_hook_active || p.attempts >= 1) {

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { hasConfig } from './yaml-config.js'
+import { latest, prepare } from './handoff.js'
 import { backlog, checkTask, practice } from './policy.js'
 import { transition, overview } from './dispatch.js'
 import { guide, cometVersion, cometBin, official } from './comet.js'
@@ -7,11 +9,11 @@ import { adapter, builtin } from './providers.js'
 import { setup } from './setup.js'
 import * as fs from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { repo, config, file, meta, text, asset, type Stage } from './core.js'
+import { type Repo, repo, roleReadOnly, config, file, meta, text, asset, type Stage } from './core.js'
 import { hostArg, hostStatus } from './hosts.js'
 import { briefing, hostHook } from './session.js'
 import { ensureHost } from './install.js'
-import { notes, validate } from './docs.js'
+import { handoffPrompt, notes, validate } from './docs.js'
 import { check, install, worktree } from './install.js'
 import { status, worker, inspectJob, run, executable } from './dispatch.js'
 
@@ -24,8 +26,8 @@ async function main() {
   if (!action || ['help', '-h', '--help'].includes(action)) {
     console.log(
       'guide [主题] | memory / knowledge <官方子命令> | comet <官方命令及参数>\n' +
-        'agent-workflow init [--host ID] [--preset multi-role] [--config <JSON>] [--full] [--git-hooks] [--codex-hooks] [--comet [-- <comet init 参数>]] | update | uninstall | doctor | ensure [--host ID] [--json]\n' +
-        'config show [--json] [--models [ID]] | set <键> <值> | unset <键> | role <名> <职责> [--readonly] | executor [名称] <JSON>\ntemplate TASK|HANDOFF|GUIDE | worktree <新分支> <路径> [起点] | status [--active] [--host ID] [--recent N] [--json] | run <角色> <任务书> [--readonly] [--provider ID] [--model ID] [--for <实现编号>] [--wait] [--require-review] [--dry-run]\n' +
+        'agent-workflow init [--host ID] [--preset multi-role] [--config <YAML|JSON>] [--full] [--git-hooks] [--codex-hooks] [--comet [-- <comet init 参数>]] | update | uninstall | doctor | ensure [--host ID] [--json]\n' +
+        'config show [--host ID] [--json] [--models [ID]] | set <键> <值> | unset <键> | role <名> <职责> [--readonly] | platform [名称] <JSON>\nhandoff [极短主题] | template TASK|HANDOFF|GUIDE | worktree <新分支> <路径> [起点] | status [--active] [--host ID] [--recent N] [--json] | run <角色> <任务书> [其他独立只读任务书...] [--readonly] [--host ID] [--platform ID] [--model ID] [--for <实现编号>] [--wait] [--require-review] [--dry-run]\n' +
         'wait <ID> | done <ID> [证据] [--json] | accept <ID> --confirm | reject/close <ID> <原因> | cancel <ID> --confirm | retry <ID>\nbacklog list/add/close | reflect | correct | no-prose | notes [模块|--changed] | validate guide|handoff [文件] | check-task <任务书> | check <Git 钩子名>',
     )
     return
@@ -43,12 +45,12 @@ async function main() {
     )
     if (args.includes('--start')) event.hook_event_name = 'SessionStart'
     if (args.includes('--tool')) event.hook_event_name = 'PreToolUse'
-    const r = repo(event.cwd || process.cwd())
-    if (!fs.existsSync(file(r.root, meta + '/config.json'))) {
+    const r: Repo = { ...repo(event.cwd || process.cwd()), host: h ?? 'codex' }
+    if (!hasConfig(r.root)) {
       console.log('{}')
       return
     }
-    const out = hostHook(r, config(r.root), h ?? 'codex', event, !h)
+    const out = hostHook(r, config(r), h ?? 'codex', event, !h)
     if (h === 'kiro' && typeof out !== 'string' && 'block' in out) {
       console.error(out.block)
       process.exitCode = 2
@@ -56,14 +58,18 @@ async function main() {
     else if (h !== 'kiro' || Object.keys(out).length) console.log(JSON.stringify(out))
     return
   }
-  const r = repo()
+  const r: Repo = repo()
+  if (['run', 'retry', 'doctor', 'config'].includes(action)) r.host = hostArg(args)
   if (['init', 'update', 'uninstall'].includes(action)) {
     const split = args.indexOf('--')
     const initComet = action === 'init' && args.includes('--comet')
     const cometArgs = initComet && split >= 0 ? args.splice(split).slice(1) : []
     if (initComet) args.splice(args.indexOf('--comet'), 1)
-    install(r, action, args, action === 'init' ? await setup(r, args) : undefined)
-    if (initComet) return official(['init', ...cometArgs])
+    const platform = cometArgs.indexOf('--platform')
+    const claude =
+      (platform >= 0 && cometArgs[platform + 1] === 'claude') || cometArgs.includes('--platform=claude')
+    const result = install(r, action, args, action === 'init' ? await setup(r, args) : undefined, claude)
+    if (initComet && result !== 'deferred') return official(['init', ...cometArgs])
     return
   }
   if (action === 'config') return settings(r, args)
@@ -91,13 +97,14 @@ async function main() {
   if (action === 'ensure' || action === 'status') {
     const ensure = action === 'ensure'
     const h = hostArg(args)
+    r.host = h
     const extra: Record<string, unknown> = {}
     if (ensure && args.some((a) => a !== '--json'))
       throw Error('用法 agent-workflow ensure [--host ID] [--json]')
     if (ensure) {
       if (process.env.AGENT_WORKFLOW_WORKER) throw Error('执行者不管理项目接入')
       args.push('--active')
-      extra.instructions = briefing(r, config(r.root))
+      extra.instructions = briefing(r, config(r))
     }
     if (h || ensure) {
       extra.host = h
@@ -110,11 +117,28 @@ async function main() {
         if (ensure) console.log(extra.instructions)
       }
     }
-    if (!args.some((v) => ['--json', '--active', '--recent'].includes(v))) status(r, config(r.root))
+    if (!args.some((v) => ['--json', '--active', '--recent'].includes(v))) status(r, config(r))
     return overview(r, args.includes('--json'), args, extra)
   }
   if (action === 'wait') return inspectJob(r, args[0])
-  const c = config(r.root)
+  const c = config(r)
+  if (action === 'handoff') {
+    if (args.length) {
+      const p = prepare(r, c, args.join(' '))
+      console.log(p.target)
+      console.log(
+        p.created
+          ? '已创建交接草稿，主会话须补齐真实内容，复核后交付。'
+          : '保留项目指定的固定文件，请先读取再补充。',
+      )
+    } else {
+      const target = latest(r, c)
+      const missing = validate(r, 'handoff', target)
+      if (missing.length) throw Error('请补齐 ' + target + ' 的 ' + missing.join('、'))
+      console.log(target + '\n' + handoffPrompt(r, target))
+    }
+    return
+  }
   if (['done', 'accept', 'reject', 'retry', 'close', 'cancel'].includes(action)) {
     return transition(r, c, action, args[0], args.slice(1))
   }
@@ -128,21 +152,21 @@ async function main() {
         r.root,
         '\nNode:',
         process.version,
-        '\n默认通道:',
-        c.defaults.primary,
+        '\n默认平台:',
+        c.defaults.platform,
         '备用:',
         c.defaults.fallback ?? '关闭',
       )
       const issues: string[] = []
       const enabled = new Set([
-        c.defaults.primary,
+        c.defaults.platform,
         c.defaults.fallback,
-        ...Object.values(c.roles).flatMap((x) => [x.primary, x.fallback]),
+        ...Object.values(c.roles).flatMap((x) => [x.platform, x.fallback]),
       ])
       for (const p of enabled) {
         if (!p) continue
         if (p === 'auto') {
-          console.log('未检测到外部执行器，主会话可直接处理任务')
+          console.log('未检测到外部执行平台，主会话可直接处理任务')
           continue
         }
         let cmd: string[]
@@ -154,9 +178,7 @@ async function main() {
             if (
               !spec.readOnlyArgs &&
               Object.entries(c.roles).some(
-                ([name, x]) =>
-                  (x.primary ?? c.defaults.primary) === p &&
-                  (x.readOnly || ['review', 'final'].includes(name)),
+                ([name, x]) => (x.platform ?? c.defaults.platform) === p && roleReadOnly(name, x),
               )
             )
               issues.push(p + ' 缺少 readOnlyArgs')
@@ -175,7 +197,7 @@ async function main() {
         if (result.status !== 0) issues.push('无法读取版本 ' + p)
         console.log(
           p,
-          c.providers[p].model || '沿用 CLI 默认模型',
+          '按角色设置或沿用 CLI 默认模型',
           result.status === 0 ? result.stdout.trim().split('\n')[0] : 'CLI 不可用',
         )
       }
@@ -264,9 +286,11 @@ async function main() {
       return notes(r, c, args[0])
     case 'validate': {
       const kind = args[0] as 'guide' | 'handoff'
-      const missing = validate(r, kind, args[1] || c.documents[kind])
+      const target = args[1] || (kind === 'handoff' ? latest(r, c) : c.documents[kind])
+      const missing = validate(r, kind, target)
       if (missing.length) throw Error('缺少内容：' + missing.join('、'))
       console.log('文档结构通过')
+      if (kind === 'handoff') console.log(target + '\n' + handoffPrompt(r, target))
       return
     }
     default:

@@ -99,7 +99,7 @@ test('九平台切换、同平台再次接手和无写入状态检查，共用�
   save(f('.agents/hooks.json'), json({ existing: { enabled: true } }))
   save(f('.comet/config.yaml'), 'preserve: true\n')
   call(['init'], '', { CLAUDECODE: '1' })
-  const role = text(f('.agent-workflow/config.json'))
+  const role = text(f('.agent-workflow/config.yaml'))
   assert.equal(hostStatus(r, 'claude').state, 'installed')
   const simulated = []
   for (const h of hosts) {
@@ -111,6 +111,10 @@ test('九平台切换、同平台再次接手和无写入状态检查，共用�
     const first = boot(h)
     assert.equal(first.host.state, 'installed')
     assert.match(first.instructions, /run build/)
+    assert.match(first.instructions, /run build \.agent-workflow\/tasks\/feature\.md/)
+    assert.match(first.instructions, /复验通过后执行 agent-workflow done/)
+    assert.match(first.instructions, /能并行就同时派发/)
+    assert.match(first.instructions, /每 20 分钟查看运行检查/)
     const p = f(first.host.path),
       content = text(p),
       man = text(f('.agent-workflow/install.json'))
@@ -119,7 +123,7 @@ test('九平台切换、同平台再次接手和无写入状态检查，共用�
     assert.equal(text(p), content)
     assert.equal(fs.statSync(p).mtimeMs, priorTime)
     assert.equal(text(f('.agent-workflow/install.json')), man)
-    assert.equal(text(f('.agent-workflow/config.json')), role)
+    assert.equal(text(f('.agent-workflow/config.yaml')), role)
     if (h !== 'opencode') {
       const invoke = invoker(h, JSON.parse(content), call)
       const start = invoke(true)
@@ -237,7 +241,7 @@ test('派发、切换平台时保留待核验证据、按需关联复查，拒�
   )
   save(adapter, json({ executable: process.execPath, args: [program], readOnlyArgs: [] }))
   aw('config', 'executor', adapter)
-  aw('config', 'set', 'defaults.primary', 'generic')
+  aw('config', 'set', 'defaults.executor', 'generic')
   save(f('task.md'), 'A1 DELIVER in output.txt')
   const run = (...args) => aw('run', ...args).match(/[0-9a-f-]{36}/)[0]
   const id = run('build', 'task.md', '--require-review')
@@ -285,7 +289,7 @@ test('同步执行复用真实执行器进程，保留失败记录、禁止递�
   )
   save(spec, json({ executable: process.execPath, args: [cmd], readOnlyArgs: [] }))
   aw('config', 'executor', spec)
-  aw('config', 'set', 'defaults.primary', 'generic')
+  aw('config', 'set', 'defaults.executor', 'generic')
   save(f('task.md'), 'A1 FIRST')
   assert.match(call(['run', 'build', 'task.md', '--wait'], '', {}, 1), /检查失败/)
   const first = JSON.parse(aw('status', '--active', '--json')).jobs[0]

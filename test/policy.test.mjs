@@ -1,3 +1,4 @@
+import { parse as yaml } from 'yaml'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -36,23 +37,23 @@ async function fixture(t, preferences = {}, skip = false) {
   const r = repo(root)
   if (skip) return { r, f, call }
   const preset = f('choices.json')
-  save(preset, json({ defaults: { primary: 'gpt', fallback: 'agy' }, roles: { key: {} }, preferences }))
+  save(preset, json({ defaults: { primary: 'codex', fallback: 'agy' }, roles: { key: {} }, preferences }))
   const args = ['--config', preset]
   install(r, 'init', args, await setup(r, args))
   const c = config(root)
   return { r, f, call, c }
 }
-test('初始化自动识别通道，保留本地自定义设置', async (t) => {
+test('初始化自动识别平台，保留本地自定义设置', async (t) => {
   const { f, call } = await fixture(t, {}, true)
   assert.equal(call(['init']).status, 0)
-  const original = fs.readFileSync(f('.agent-workflow/config.json'), 'utf8')
-  const { defaults, roles, providers } = JSON.parse(original)
-  assert.equal(defaults.primary, 'auto')
+  const original = fs.readFileSync(f('.agent-workflow/config.yaml'), 'utf8')
+  const { defaults, roles, providers } = yaml(original)
+  assert.equal(defaults.platform, 'auto')
   assert.deepEqual(Object.keys(roles), ['research', 'build', 'review', 'final'])
   assert(Object.values(providers).every((p) => !p.model && p.limit === undefined))
   assert.equal(call(['config', 'set', 'preferences.stallMinutes', '12']).status, 0)
   assert.equal(call(['update']).status, 0)
-  assert.equal(fs.readFileSync(f('.agent-workflow/config.json'), 'utf8'), original)
+  assert.equal(fs.readFileSync(f('.agent-workflow/config.yaml'), 'utf8'), original)
   assert.equal(JSON.parse(call(['config', 'show', '--json']).stdout).preferences.stallMinutes, 12)
 })
 test('任务书引用、模块变更、待办和复盘', async (t) => {
@@ -151,26 +152,26 @@ test('高风险任务需要关联审查、原始编号证据和独立验收', as
     save(path.join(r.state, 'runs', id + '.md'), 'report')
     return id
   }
-  const key = make('key', 'gpt')
+  const key = make('key', 'codex')
   const complete = (id) => transition(r, c, 'done', id, ['A1: verified'])
   assert.throws(() => transition(r, c, 'done', key, []), /证据/)
   assert.throws(() => complete(key), /review/)
-  assert.throws(() => run(r, c, 'review', task, ['--for', key, '--dry-run']), /不同通道/)
+  assert.throws(() => run(r, c, 'review', task, ['--for', key, '--dry-run']), /不同平台/)
   const audit = make('review', 'agy', key)
   complete(audit)
   assert.throws(() => complete(key), /final/)
-  complete(make('final', 'gpt', key))
+  complete(make('final', 'codex', key))
   complete(key)
   assert.throws(() => transition(r, c, 'accept', key, []), /用户确认/)
   transition(r, c, 'reject', audit, ['review withdrawn'])
   assert.throws(() => transition(r, c, 'accept', key, ['--confirm']), /已失效/)
-  const next = make('build', 'gpt')
+  const next = make('build', 'codex')
   transition(r, c, 'reject', next, ['needs work'])
   const info = () => parse(path.join(r.state, 'runs', next + '.json'))
   assert.equal(info().rounds, 1)
   transition(r, c, 'close', next, ['replaced'])
   assert.equal(info().status, 'closed')
-  const stale = make('build', 'gpt')
+  const stale = make('build', 'codex')
   save(f('data'), 'changed')
   assert.throws(() => complete(stale), /变化/)
 })

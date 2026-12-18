@@ -13,8 +13,8 @@ import { hook, validate, notes } from '../dist/docs.js'
 import { install as originalInstall, check } from '../dist/install.js'
 
 function install(r, action, args) {
-  const c = parse(path.join(templates, 'config.json'))
-  Object.assign(c.defaults, { primary: 'gpt', fallback: 'agy' })
+  const c = parse(path.join(templates, 'config.yaml'))
+  Object.assign(c.defaults, { platform: 'codex', fallback: 'agy' })
   originalInstall(r, action, [...args, '--full'], validateConfig(r.root, c))
 }
 function setup(t) {
@@ -27,7 +27,7 @@ function setup(t) {
   git(root, 'config', 'user.email', 'test@example.invalid')
   git(root, 'config', 'commit.gpgsign', 'false')
   git(root, 'config', 'core.hooksPath', f('.git/hooks'))
-  write('setup.json', json({ defaults: { primary: 'gpt', fallback: 'agy' } }))
+  write('setup.json', json({ defaults: { executor: 'codex', fallback: 'agy' } }))
   write('task.md', '交付报告\n- A1：检查输出')
   const commit = () => {
     git(root, 'add', '.')
@@ -67,7 +67,7 @@ test('重复安装、升级和卸载保留用户规则、模板、既有 Git 与
   assert.deepEqual(parse(f('.codex/hooks.json')), user)
   assert.equal(text(f('.agent-workflow/templates/GUIDE.md')), 'custom')
   assert(!fs.existsSync(f('.git/hooks/pre-push')))
-  assert(fs.existsSync(f('.agent-workflow/config.json')))
+  assert(fs.existsSync(f('.agent-workflow/config.yaml')))
 })
 test('两个会话的说明文档和交接独立，缺少内容阻止一次，旧文档不算交付', (t) => {
   const { f, r, write, command } = setup(t)
@@ -130,7 +130,7 @@ test('默认主备、手动点名、路径检查、并发互斥与只读模式',
   assert.equal(command(['init', '--config', 'setup.json']).status, 0)
   const dry = (...args) => JSON.parse(command(['run', 'review', 'task.md', '--dry-run', ...args]).stdout)
   const d = dry()
-  assert.equal(d.provider, 'gpt')
+  assert.equal(d.provider, 'codex')
   assert.equal(d.fallback, 'agy')
   assert(d.command.includes('read-only'))
   const a = dry('--model', 'demo', '--provider', 'agy')
@@ -140,8 +140,8 @@ test('默认主备、手动点名、路径检查、并发互斥与只读模式',
   assert.equal(command(['run', 'build', '../other', '--dry-run']).status, 1)
   const id = randomUUID()
   save(
-    f('.git/agent-workflow/runs/' + id + '.json'),
-    json({ id, root: r.root, pid: process.pid, status: 'running', provider: 'gpt' }),
+    f('.agent-workflow/runtime/runs/' + id + '.json'),
+    json({ id, root: r.root, pid: process.pid, status: 'running', provider: 'codex' }),
   )
   assert.throws(() => run(r, config(r.root), 'build', 'task.md', []), /已有外部任务/)
 })
@@ -157,14 +157,14 @@ test('离线模拟额度切换、容量重试、失败停止和报告复查', as
     write('task.md', 'test')
     write('other.md', 'initial')
     const id = randomUUID(),
-      jobFile = f('.git/agent-workflow/runs/' + id + '.json')
+      jobFile = f('.agent-workflow/runtime/runs/' + id + '.json')
     const baseline = hash(json(['test', git(r.root, 'rev-parse', 'HEAD'), 'main']))
     const job = {
       id,
       role: 'build',
       task: 'task.md',
       root: r.root,
-      provider: 'gpt',
+      provider: 'codex',
       fallback: 'agy',
       status: 'running',
       attempts: 0,
@@ -199,9 +199,12 @@ test('离线模拟额度切换、容量重试、失败停止和报告复查', as
       assert.equal(parse(jobFile).status, 'failed')
       assert.equal(calls.length, 1)
     } else {
-      assert.deepEqual(calls, ['gpt', scenario === 'quota' ? 'agy' : 'gpt'])
+      assert.deepEqual(calls, ['codex', scenario === 'quota' ? 'agy' : 'codex'])
       assert.equal(parse(jobFile).status, 'review')
-      assert.match(command(['wait', id]).stdout, /verified/)
+      const receipt = command(['wait', id])
+      assert.ifError(receipt.error)
+      assert.equal(receipt.status, 0, receipt.stderr || scenario)
+      assert.match(receipt.stdout, /verified/)
       delete process.env.AGENT_WORKFLOW_WORKER
       const done = command(['done', id])
       assert.equal(done.status, 0, done.stderr)

@@ -30,7 +30,7 @@ const geminiReview = fileURLToPath(new URL('../templates/gemini-review.toml', im
 const acpArgs = ['--acp']
 const registry: Record<string, Cli> = {
   // Codex and agy also need job-specific sandbox, mode and report parameters.
-  gpt: {
+  codex: {
     commands: ['codex'],
     args: [],
     readOnlyArgs: [],
@@ -99,7 +99,7 @@ export function builtin(id: string) {
   return Object.hasOwn(registry, id) ? registry[id] : undefined
 }
 export function validName(name: string) {
-  return /^[a-z][a-z0-9_-]*$/.test(name) && !['auto', 'constructor', 'prototype'].includes(name)
+  return /^[a-z][a-z0-9_-]*$/.test(name) && !['auto', 'gpt', 'constructor', 'prototype'].includes(name)
 }
 export function registered(state: string): Record<string, Adapter> {
   const f = path.join(state, 'executors.json')
@@ -109,7 +109,7 @@ export function providerNames(state: string) {
   // Preserve the selection order of existing 2.2 installations.
   return [
     ...new Set([
-      'gpt',
+      'codex',
       'agy',
       'generic',
       ...Object.keys(registry),
@@ -125,7 +125,7 @@ export function adapter(state: string, id = 'generic'): Adapter {
     const all = registered(state)
     if (Object.hasOwn(all, id)) return validateAdapter(all[id])
   }
-  throw Error('请先用 config executor 注册本机执行器 ' + id)
+  throw Error('请先用 config platform 注册本机执行平台 ' + id)
 }
 export function validateAdapter(v: Adapter) {
   if (
@@ -138,7 +138,7 @@ export function validateAdapter(v: Adapter) {
       (a) => a !== undefined && (!Array.isArray(a) || a.some((x) => typeof x !== 'string')),
     )
   )
-    throw Error('自定义执行器需要绝对路径和字符串参数数组')
+    throw Error('自定义执行平台需要绝对路径和字符串参数数组')
   if (process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(v.executable)) {
     const resolved = shim(v.executable)
     if (!resolved) throw Error('请用实际可执行文件和参数注册本机程序')
@@ -173,10 +173,10 @@ export function parameters(
   }
   for (const [key, value] of [
     ['modelArgs', model],
-    ['effortArgs', provider === 'gpt' && effort ? JSON.stringify(effort) : effort],
+    ['effortArgs', provider === 'codex' && effort ? JSON.stringify(effort) : effort],
   ] as const)
     if (value) {
-      if (!spec[key]?.some((x) => x.includes('{value}'))) throw Error('执行器不支持 ' + key)
+      if (!spec[key]?.some((x) => x.includes('{value}'))) throw Error('执行平台不支持 ' + key)
       args.push(...spec[key]!.map((x) => x.replaceAll('{value}', () => value)))
     }
   if (cli?.prompt) args.push(cli.prompt)
@@ -197,7 +197,7 @@ function shim(file: string) {
 export function executable(p: Provider, state = ''): string[] {
   const cli = builtin(p)
   if (!cli) {
-    if (!state) throw Error('缺少执行器本机目录')
+    if (!state) throw Error('缺少执行平台的本机目录')
     const a = adapter(state, p)
     return [a.executable, ...a.args]
   }
@@ -240,7 +240,8 @@ function installed(p: string, state: string) {
     return false
   }
 }
-export function firstDetected(state: string) {
+export function firstDetected(state: string, host?: string) {
+  if (host && installed(host, state)) return host
   return providerNames(state).find((p) => installed(p, state))
 }
 export function detected(state: string) {

@@ -16,12 +16,22 @@ agent-workflow 将 Git 项目中的任务按角色派给本机已安装的 AI �
 
 执行者按任务书交回结果。主会话核实证据后，按 Comet 当前步骤的要求继续。收取派发报告不会自动推进 Comet 流程。
 
+长任务默认不限时。每 20 分钟检查一次进程和最近活动，由主会话判断是否需要介入。派发结束后自动回收本次执行的临时进程和专用临时目录，保留任务书、报告和日志。需要持续运行的预览服务由主会话启动。详见[长任务与收尾](templates/WORKFLOW.md#长任务与收尾)。
+
+## 会话交接与本机记录
+
+普通任务和 Comet 任务都可以直接告诉主会话“写一份交接”。主会话执行 `agent-workflow handoff "订单去重"`，补全进度、现场、决策、证据与下一步，运行 `agent-workflow validate handoff`，然后附上可复制的新会话提示词。执行 `agent-workflow handoff` 可再次读取最近一份交接的提示词。
+
+新项目默认写入 `docs/handoff/HANDOFF_YYYYMMDD_HHmm_短题.md`。同一分钟同名会自动加序号。设置过 Comet 的 `native.artifact_root` 时，沿用该文档根目录下的 `handoff/`。派发器的 `documents.handoffDir` 可单独指定目录。旧项目已有的固定文件配置继续生效，改用按时间分档时由主会话把 `.agent-workflow/config.yaml` 的 `documents.handoff` 设为 `"auto"`。
+
+项目规则和角色在 `.agent-workflow/`，本机配置和派发记录在主工作树的 `.agent-workflow/runtime/`。派发器保留项目现有 Git 忽略规则。升级和各文件的用途见[派发配置](docs/integrations.md#派发配置的生效范围)。
+
 ## 安装
 
-需要 Git 和 Node.js 22.18+（22.x）或 24+。从 [v2.4.1 发布页](https://github.com/yanmoon321/agent-workflow-v2/releases/tag/v2.4.1) 下载 [agent-workflow-2.4.1.tgz](https://github.com/yanmoon321/agent-workflow-v2/releases/download/v2.4.1/agent-workflow-2.4.1.tgz)，保留压缩格式，在下载目录运行以下命令。
+需要 Git 和 Node.js 22.18+（22.x）或 24+。从 [v2.4.3 发布页](https://github.com/yanmoon321/agent-workflow-v2/releases/tag/v2.4.3) 下载 [agent-workflow-2.4.3.tgz](https://github.com/yanmoon321/agent-workflow-v2/releases/download/v2.4.3/agent-workflow-2.4.3.tgz)，保留压缩格式，在下载目录运行以下命令。
 
 ```sh
-npm install --global --offline --ignore-scripts ./agent-workflow-2.4.1.tgz
+npm install --global --offline --ignore-scripts ./agent-workflow-2.4.3.tgz
 ```
 
 安装包包含 `@rpamis/comet` 0.5.9，`comet` 命令直接运行官方程序。已有独立的 `comet` 时，可在安装前选择单独的 npm 前缀，避免命令冲突。一起使用时，确保宿主能在 PATH 中找到这两个命令。
@@ -36,11 +46,19 @@ npm install --global --offline --ignore-scripts ./agent-workflow-2.4.1.tgz
 
 `--comet` 会先配置派发器，再调用官方 `comet init`。主会话可以在 `--` 后传入官方初始化选项，详见 `comet init --help`。平台、Native 或 Classic 工作流及技能安装由 Comet 处理。两个命令可以离线安装，官方初始化可能联网获取额外组件。例如，同时选择两种流程时会尝试全局安装缺少的 OpenSpec。
 
+## 从 2.4.1 或本地 2.4.2 升级
+
+安装新版后，主会话在已有项目运行 `agent-workflow update`。程序保留原 JSON 和旧任务记录，后续读取 `.agent-workflow/config.yaml` 与主工作树的 `.agent-workflow/runtime/local.yaml`。待验收任务先接手再更新，避免重写项目文件导致验收依据变化。现有 Comet 配置、技能和任务继续由官方 CLI 管理。
+
+升级会把旧 JSON 的项目级 60 分钟时限和旧 YAML 中未改动的默认时限行迁移为不限时。本机覆盖值继续生效。团队如果特意在旧 JSON 中指定了 60 分钟，升级后告诉主会话保留该时限即可。详见[运行检查和回收](docs/integrations.md#运行检查和回收)。
+
 ## 日常使用
 
-用户直接描述目标。主会话判断哪些工作能独立交付，自行拆分、派发、收回报告并复验。小改和问答直接处理。换平台后，主会话按项目入口补齐本平台的 Hook，沿用已有分工和任务记录。详见[主会话与平台接入](docs/hosts.md)。
+首次接入后，主会话向用户展示角色、职责、只读状态、执行平台、模型、推理档位和备用平台。无需填写配置即可开始。
 
-派发默认沿用各 CLI 的模型和档位。要调整分工，直接告诉 AI，例如“以后让本机的 Claude 做审查”。主会话按[项目协作指引](templates/WORKFLOW.md)查改配置并复核，无需每次选模型。
+用户直接描述目标。主会话按任务选择角色，有多项独立工作时主动判断能否并行，收回报告后核对改动并复验。小改和问答直接处理。换平台后，主会话按项目入口补齐本平台的 Hook，沿用已有分工和任务记录。详见[主会话与平台接入](docs/hosts.md)。
+
+自动派发优先使用主会话所在平台的本机 CLI，找不到时再查其他可用平台。模型和推理档位沿用该 CLI 的默认设置。主会话里临时选择的模型不会自动传给子代理。新项目在 `roles` 中集中配置各角色的执行平台、备用平台、模型和档位，详见[角色分工](docs/integrations.md#角色分工)。要调整分工，直接告诉 AI，例如“以后让本机的 Claude 做审查”。主会话按[项目协作指引](templates/WORKFLOW.md)查改配置并复核，无需每次选模型。
 
 下面是主会话派发、收取报告和查看近期任务时使用的命令。接手时可按任务编号找到对应的工作树、报告和返工记录。
 
@@ -49,7 +67,7 @@ agent-workflow run build tasks/change.md --wait
 agent-workflow status --recent 10 --json
 ```
 
-详见[执行器与配置](docs/integrations.md)。项目默认新增 AGENTS.md 的协作说明与 .agent-workflow 下的配置、指引和安装清单。需要额外的本地检查时可选 `--git-hooks` 或 `--codex-hooks`。仅在需要全部文档模板时加 `--full`。
+详见[执行平台与配置](docs/integrations.md)。初始化会写入项目指引、派发 Skill、配置、JSON Schema 和安装清单。主会话按宿主自动接入，用户无需手动调用 Skill。需要额外的本地检查时可选 `--git-hooks` 或 `--codex-hooks`。仅在需要全部文档模板时加 `--full`。
 
 ## 版本兼容
 
