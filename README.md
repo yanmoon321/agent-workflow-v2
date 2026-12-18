@@ -4,10 +4,10 @@
 
 ## 安装
 
-需要 Git 和 Node.js 22.18+（22.x）或 24+。以下命令供协助安装的 AI 使用，在新环境中安装发行包。
+需要 Git 和 Node.js 22.18+（22.x）或 24+。从 [v2.4.0 发布页](https://github.com/yanmoon321/agent-workflow-v2/releases/tag/v2.4.0) 下载 `agent-workflow-2.4.0.tgz`，保留压缩格式，在下载目录运行以下命令。
 
 ```sh
-npm install --global --offline --ignore-scripts ./agent-workflow-2.4.0-dispatch.1.tgz
+npm install --global --offline --ignore-scripts ./agent-workflow-2.4.0.tgz
 ```
 
 安装包包含 @rpamis/comet 0.5.9。已有独立的 `comet` 时，使用单独的 npm 安装前缀或保留原环境，避免覆盖已有命令。两个命令都需要在宿主的 PATH 中可用。
@@ -36,7 +36,9 @@ agent-workflow status --recent 10 --json
 
 ## 版本兼容
 
-2.3.0 的普通派发和报告仍可使用。旧版 `flow` 控制器的在途任务需用原版本处理。新版本不读写旧控制器的进度。Comet 的设置、个人记忆和项目知识由官方管理。`agent-workflow update` 与 `agent-workflow uninstall` 只处理派发工具管理的项目文件。
+从 2.2.0 或 2.3.0 升级前，先用原版本完成进行中的 `flow` 任务。2.4.0 移除了自研 `flow` 控制器。升级后在已接入派发器的项目中运行 `agent-workflow update`，并用 `comet status` 核对官方流程。首次接入官方技能时运行 `comet init`。
+
+2.3.0 的普通派发和报告仍可使用。Comet 的设置、个人记忆和项目知识由官方管理。`agent-workflow update` 与 `agent-workflow uninstall` 只处理派发工具管理的项目文件。
 
 ## 源码构建
 
