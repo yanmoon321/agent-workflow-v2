@@ -1,3 +1,7 @@
+import { hostArg, hosts, hostStatus, syncHost } from './hosts.js'
+import { snapshot } from './runtime.js'
+import { active, jobs, pending } from './dispatch.js'
+import { rule } from './session.js'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -15,6 +19,7 @@ import {
   save,
   json,
   meta,
+  locked,
   templates,
 } from './core.js'
 
@@ -22,7 +27,20 @@ const events = ['PreCompact', 'UserPromptSubmit', 'Stop', 'SubagentStart', 'PreT
 const cmd = 'agent-workflow hook'
 const oldMatcher = '^(Agent|spawn_agent|send_input|SendMessage)$'
 const toolMatcher = (tools: string[]) =>
-  '^(' + [...new Set(['Agent', 'spawn_agent', 'send_input', 'SendMessage', ...tools])].join('|') + ')$'
+  '^(' +
+  [
+    ...new Set([
+      'Agent',
+      'spawn_agent',
+      'send_input',
+      'SendMessage',
+      'apply_patch',
+      'Edit',
+      'Write',
+      ...tools,
+    ]),
+  ].join('|') +
+  ')$'
 const group = (key: string, matcher = oldMatcher) => ({
   ...(key === 'PreToolUse' ? { matcher } : {}),
   hooks: [{ type: 'command', command: cmd, timeout: 15 }],
@@ -33,13 +51,22 @@ const previousBlock =
   begin +
   '\n阅读 .agent-workflow/WORKFLOW.md。接手任务先运行 agent-workflow status --active --json。用户询问或调整角色、模型时主动运行 agent-workflow config show --json。\n' +
   end
-const block = previousBlock.replace(
+const oldBlock = previousBlock.replace(
   '用户询问或调整角色、模型时主动运行 agent-workflow config show --json。',
   '派发沿用本机 CLI 默认值。用户问分工时查 agent-workflow config show --json，问模型时按 WORKFLOW.md 加 --models。执行者只做任务书指定的工作。',
 )
+const block = [
+  begin,
+  '若收到执行者任务书或环境含 AGENT_WORKFLOW_WORKER，只做该任务，跳过下列主会话步骤。',
+  '主会话先读 .agent-workflow/WORKFLOW.md。每个新会话若尚未收到本项目派发提示，首次可写开发前主动运行 agent-workflow ensure --host <当前平台> --json（平台用 codex、agy、claude、gemini、copilot、cursor、kiro、qwen 或 opencode），接入当前平台并检查未完成任务。只读接手仅查 agent-workflow status --active --json。',
+  rule,
+  '直接沿用本机 CLI 默认值。问分工时查 agent-workflow config show --json，查询模型按需加 --models。Comet 流程遵循官方技能。',
+  end,
+].join('\n')
 const priorBlock = previousBlock.replace('status --active --json。', 'status。')
 const manifest = meta + '/install.json'
 type Plan = {
+  hosts?: Parameters<typeof syncHost>[2]['hosts']
   version: number
   assets: Record<string, string>
   hooks: string[]
@@ -89,14 +116,15 @@ function gitHooks(r: Repo, remove: boolean) {
   }
 }
 export function install(r: Repo, action: string, args: string[], initial?: Config) {
+  const host = hostArg(args, action === 'init')
+  if (process.env.AGENT_WORKFLOW_WORKER) throw Error('执行者不管理项目接入')
   const m = file(r.root, manifest),
     agents = file(r.root, 'AGENTS.md'),
     hooks = file(r.root, '.codex/hooks.json')
   const exists = fs.existsSync(m),
     remove = action === 'uninstall'
   if (!exists && action !== 'init') throw Error('未初始化，请先运行 agent-workflow init')
-  if (args.some((x) => !['--git-hooks', '--full', '--codex-hooks'].includes(x)))
-    throw Error('未知安装选项')
+  if (args.some((x) => !['--git-hooks', '--full', '--codex-hooks'].includes(x))) throw Error('未知安装选项')
   const plan: Plan = exists
     ? parse(m)
     : {
@@ -112,6 +140,10 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
     throw Error('缺少配置，请先使用 init 选择策略')
   const cfg = remove ? undefined : (initial ?? config(r.root))
   const matcher = cfg ? toolMatcher(cfg.preferences.confirmTools) : plan.matcher
+  if (!remove && args.includes('--codex-hooks') && plan.hosts?.codex) {
+    syncHost(r, 'codex', plan, true)
+    delete plan.hosts.codex
+  }
   plan.codex ||= args.includes('--codex-hooks') || !!plan.hooks.length
   const current = plan.codex && fs.existsSync(hooks) ? parse(hooks) : {}
   if (!current || typeof current !== 'object' || Array.isArray(current)) throw Error('hooks.json 格式错误')
@@ -174,7 +206,14 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
     if (name !== meta + '/config.json') plan.assets[name] = hash(content)
   }
   const exact = plan.agents
-    ? [block, previousBlock, priorBlock, block.replace('status --active --json。', 'status。')]
+    ? [
+        block,
+        oldBlock,
+        previousBlock,
+        priorBlock,
+        oldBlock.replace('status --active --json。', 'status。'),
+        block.replace('status --active --json。', 'status。'),
+      ]
         .flatMap((s) => [s, s.replace(/\n/g, '\r\n')])
         .find((s) => previous.includes(s))
     : undefined
@@ -215,16 +254,56 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
       console.warn('其他 worktree 仍配置了工作流，保留共享 Git 钩子')
     else gitHooks(r, remove)
   }
+  for (const h of hosts) {
+    if (!remove && (host !== h || (h === 'codex' && plan.codex))) continue
+    try {
+      syncHost(r, h, plan, remove)
+    } catch (e) {
+      console.warn('已保留 ' + h + ' 现有配置。' + (e as Error).message)
+    }
+  }
   if (remove) {
     fs.unlinkSync(m)
     console.log('已卸载。自定义文件、任务报告和实际文档保留。')
   } else {
     save(m, json(plan))
+    if (host) console.log('主会话接入', host, hostStatus(r, host).state, '。宿主可能要求信任或重开会话。')
     console.log(
       '已配置项目。请检查 git diff 和新增文件。',
       plan.codex ? 'Codex 钩子请在 /hooks 中核对。' : '可通过 AGENTS.md 与命令行使用。',
     )
   }
+}
+export function ensureHost(r: Repo, host: Parameters<typeof syncHost>[1]) {
+  if (process.env.AGENT_WORKFLOW_WORKER) throw Error('执行者不管理项目接入')
+  const m = file(r.root, manifest)
+  if (!fs.existsSync(m)) throw Error('请先运行 agent-workflow init')
+  if (hostStatus(r, host).state !== 'missing') return hostStatus(r, host)
+  return locked(r.state, () => {
+    // Project settings are part of the evidence snapshot. Do not invalidate an outstanding delivery.
+    const local = jobs(r).filter((j) => j.root === r.root && pending(j))
+    let digest: string | undefined
+    const busy =
+      local.find(active) ??
+      local.find(
+        (j) =>
+          (j.status === 'review' || j.status === 'done') &&
+          j.snapshot &&
+          j.snapshot === (digest ??= snapshot(r)),
+      )
+    if (busy)
+      return {
+        ...hostStatus(r, host),
+        state: 'deferred',
+        job: busy.id,
+        message: '先接手并核验现有任务，保持工作树快照。可直接遵循本次返回的指引，收尾后再执行接入。',
+      }
+    const plan: Plan = parse(m)
+    const before = json(plan)
+    syncHost(r, host, plan)
+    if (before !== json(plan)) save(m, json(plan))
+    return hostStatus(r, host)
+  })
 }
 export function check(r: Repo, c: Config, stage: Stage, input = '') {
   if (!stages.includes(stage)) throw Error('未知检查阶段')

@@ -26,6 +26,7 @@ import {
 } from './core.js'
 
 export type Job = {
+  requireReview?: boolean
   binding?: { change: string } // Historical records only.
   agyMode?: string
   warning?: string
@@ -40,7 +41,15 @@ export type Job = {
   model?: string
   effort?: string
   status:
-    'running' | 'review' | 'done' | 'failed' | 'cancelled' | 'rejected' | 'superseded' | 'accepted' | 'closed'
+    | 'running'
+    | 'review'
+    | 'done'
+    | 'failed'
+    | 'cancelled'
+    | 'rejected'
+    | 'superseded'
+    | 'accepted'
+    | 'closed'
   stamp?: string
   child?: number
   childStamp?: string
@@ -78,13 +87,12 @@ export function jobs(r: Repo): Job[] {
     .map((n) => parse(path.join(folder(r), n)))
     .sort((a, b) => (a.start ?? '').localeCompare(b.start ?? ''))
 }
+export const pending = (j: Job) =>
+  !['accepted', 'superseded', 'closed'].includes(j.status) &&
+  (j.status !== 'done' || (!j.readOnly && !j.binding))
 export function status(r: Repo, c?: Config) {
   const history = jobs(r)
-  const all = history.filter(
-    (j) =>
-      !['accepted', 'superseded', 'closed'].includes(j.status) &&
-      (j.status !== 'done' || (!j.readOnly && !j.binding)),
-  )
+  const all = history.filter(pending)
   console.log(
     '工作树',
     r.root,
@@ -152,11 +160,9 @@ function command(c: Config, j: Job, out: string, launcher: Launcher = executable
     provider = c.providers[p]
   const model = j.model || provider.model,
     effort = j.effort || provider.effort
-  const instruction = [c.roles[j.role].description, rolePrompt(j.root, j.role)]
-    .filter(Boolean)
-    .join('。')
+  const instruction = [c.roles[j.role].description, rolePrompt(j.root, j.role)].filter(Boolean).join('。')
   const prompt =
-    '角色 ' +
+    '你是执行者，跳过主会话的接手、接入和派发步骤。角色 ' +
     j.role +
     '。' +
     instruction +
@@ -205,14 +211,7 @@ function head(root: string) {
 }
 const baseline = (r: Repo, task: string) =>
   hash(json([text(file(r.root, task)), head(r.root), git(r.root, 'branch', '--show-current')]))
-export function run(
-  r: Repo,
-  c: Config,
-  role: string,
-  task: string,
-  args: string[],
-  previous?: Job,
-) {
+export function run(r: Repo, c: Config, role: string, task: string, args: string[], previous?: Job) {
   if (process.env.AGENT_WORKFLOW_WORKER) throw Error('禁止递归派发')
   if (!Object.hasOwn(c.roles, role) || !task)
     throw Error('用法：run <角色> <项目内任务书路径> [--provider ID] [--model ID] [--readonly] [--dry-run]')
@@ -225,11 +224,15 @@ export function run(
     effort = route.effort
   let fallback = route.fallback === undefined ? c.defaults.fallback : route.fallback
   let readOnly = Boolean(route.readOnly || role === 'review' || role === 'final'),
+    waitForReport = false,
+    requireReview = false,
     dry = false
   let explicit: string | undefined
   while (args.length) {
     const flag = args.shift()
-    if (flag === '--dry-run') dry = true
+    if (flag === '--wait') waitForReport = true
+    else if (flag === '--require-review') requireReview = true
+    else if (flag === '--dry-run') dry = true
     else if (flag === '--readonly') readOnly = true
     else if (flag === '--for') {
       if (!['review', 'final'].includes(role)) throw Error('--for 仅供 review 或 final 使用')
@@ -251,6 +254,7 @@ export function run(
       fallback = null
     } else throw Error('不支持的参数 ' + flag)
   }
+  if (requireReview && (readOnly || !c.roles.review)) throw Error('仅有 review 角色的写入任务可指定关联复查')
   if (provider === 'auto') throw Error('未检测到外部执行器，主会话可直接处理任务')
   if (!readOnly && c.preferences.crossReview.includes(role)) {
     const reviewer = c.roles.review?.primary ?? c.defaults.primary
@@ -276,7 +280,8 @@ export function run(
   )
   if (parent && !parent.criteria?.length) throw Error('关联复查需要原任务包含 A 编号')
   if (
-    (c.preferences.strictEvidence ||
+    (requireReview ||
+      c.preferences.strictEvidence ||
       (!readOnly &&
         (c.preferences.crossReview.includes(role) || c.preferences.independentReview.includes(role)))) &&
     !ids.length
@@ -285,6 +290,7 @@ export function run(
   const job: Job = {
     id,
     criteria: parent?.criteria ?? ids,
+    ...(requireReview ? { requireReview } : {}),
     parent: parent?.id,
     previous: previous?.id,
     rounds: previous?.rounds ?? 0,
@@ -309,6 +315,8 @@ export function run(
     console.log(
       json({
         provider,
+        ...(waitForReport ? { wait: true } : {}),
+        ...(requireReview ? { requireReview: true } : {}),
         fallback: job.fallback,
         command: command(c, job, '<report>', (p, state) =>
           builtin(p) ? [builtin(p)!.commands[0]] : executable(p, state),
@@ -330,6 +338,15 @@ export function run(
       job.effort || c.providers[provider].effort,
     )
     fs.mkdirSync(folder(r), { recursive: true, mode: 0o700 })
+    // Some agent shells clean up descendant processes as soon as the tool call ends.
+    // In --wait mode this CLI process owns the job and uses the same worker and report checks.
+    if (waitForReport) {
+      job.pid = process.pid
+      job.stamp = stamp(process.pid)
+      put(r, job)
+      if (previous) put(r, { ...previous, status: 'superseded' })
+      return
+    }
     const boot = fs.openSync(path.join(folder(r), id + '.startup.log'), 'wx', 0o600)
     const child = (() => {
       try {
@@ -352,6 +369,17 @@ export function run(
     if (previous) put(r, { ...previous, status: 'superseded' })
   })
   console.log(id)
+  if (waitForReport) return foreground(r, id)
+  return id
+}
+async function foreground(r: Repo, id: string) {
+  process.env.AGENT_WORKFLOW_WORKER = id
+  try {
+    await worker(r, id)
+    await inspectJob(r, id)
+  } finally {
+    delete process.env.AGENT_WORKFLOW_WORKER
+  }
   return id
 }
 
@@ -477,8 +505,7 @@ export async function worker(r: Repo, id: string, launcher: Launcher = executabl
         throw Error('任务引用已变化')
       const result = await attempt(r, c, j, launcher)
       if (result === 'ok') {
-        if (j.baseline !== baseline(r, j.task))
-          throw Error('任务书、分支或 HEAD 已变更，请人工核对')
+        if (j.baseline !== baseline(r, j.task)) throw Error('任务书、分支或 HEAD 已变更，请人工核对')
         j.snapshot = snapshot(r)
         if (j.readOnly && j.snapshot !== initial) throw Error('只读期间工作区出现修改，请人工核对')
         j.revision = j.baseline
@@ -553,6 +580,8 @@ export function assertCurrent(r: Repo, j: Job) {
 export function transition(r: Repo, c: Config, action: string, id: string, args: string[]) {
   const read = (): Job => parse(record(r, id))
   const p = c.preferences
+  const asJson = action === 'done' && args.includes('--json')
+  if (asJson) args = args.filter((value) => value !== '--json')
   const worker = !!process.env.AGENT_WORKFLOW_WORKER
   if (worker) throw Error('执行者不能改变任务状态')
   if (read().binding) throw Error('请用创建这条记录的旧版本处理该任务')
@@ -614,6 +643,8 @@ export function transition(r: Repo, c: Config, action: string, id: string, args:
       const checks = jobs(r).filter(
         (x) => x.parent === id && x.status === 'done' && x.snapshot === j.snapshot && x.readOnly,
       )
+      if (j.requireReview && !checks.some((x) => x.role === 'review'))
+        throw Error('请先完成关联的 review 复查')
       if (
         !j.readOnly &&
         p.crossReview.includes(j.role) &&
@@ -632,6 +663,7 @@ export function transition(r: Repo, c: Config, action: string, id: string, args:
         (x) => x.parent === j.id && x.readOnly && x.status === 'done' && x.snapshot === j.snapshot,
       )
       if (
+        (j.requireReview && !verified.some((x) => x.role === 'review')) ||
         (p.crossReview.includes(j.role) &&
           !verified.some((x) => x.role === 'review' && x.provider !== j.provider)) ||
         (p.independentReview.includes(j.role) && !verified.some((x) => x.role === 'final'))
@@ -644,19 +676,18 @@ export function transition(r: Repo, c: Config, action: string, id: string, args:
       }
     } else throw Error('未知状态操作')
     put(r, j)
-    console.log(id, j.status, '不会自动归档、合并或推送')
+    if (asJson) console.log(json({ id, status: j.status, evidence: j.evidence || null }))
+    else console.log(id, j.status, '不会自动归档、合并或推送')
   })
 }
 
-export function overview(r: Repo, asJson: boolean, args: string[] = []) {
+export function overview(r: Repo, asJson: boolean, args: string[] = [], extra: Record<string, unknown> = {}) {
   const onlyActive = args.includes('--active')
   const i = args.indexOf('--recent')
   const n = i >= 0 ? Number(args[i + 1]) : 0
   if (i >= 0 && (!Number.isSafeInteger(n) || n < 1)) throw Error('请指定 --recent 正整数')
   let all = asJson || onlyActive || n ? jobs(r) : []
-  if (onlyActive)
-    all = all.filter((j) => !['accepted', 'superseded', 'closed'].includes(j.status) &&
-      !(j.status === 'done' && (j.readOnly || j.binding)))
+  if (onlyActive) all = all.filter(pending)
   if (n) all = all.slice(-n).reverse()
   if (!asJson && (onlyActive || n)) {
     for (const j of all)
@@ -673,6 +704,7 @@ export function overview(r: Repo, asJson: boolean, args: string[] = []) {
     console.log(
       json({
         root: r.root,
+        ...extra,
         total: all.length,
         redispatches: all.filter((j) => j.previous).length,
         jobs: all.map((j) => {

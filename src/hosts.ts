@@ -1,0 +1,241 @@
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+import { file, hash, json, meta, parse, save, text, templates, type Repo } from './core.js'
+
+// Host = the application driving this session. Never infer it from the list of workers.
+const files = {
+  codex: '.codex/hooks.json',
+  claude: '.claude/settings.json',
+  agy: '.agents/hooks.json',
+  gemini: '.gemini/settings.json',
+  copilot: '.github/hooks/agent-workflow.json',
+  cursor: '.cursor/hooks.json',
+  kiro: '.kiro/hooks/agent-workflow.json',
+  qwen: '.qwen/settings.json',
+  opencode: '.opencode/plugins/agent-workflow.js',
+}
+export type Host = keyof typeof files
+export const hosts = Object.keys(files) as Host[]
+export function hostArg(args: string[], detect = true): Host | undefined {
+  const i = args.indexOf('--host')
+  const raw = i < 0 ? (detect ? process.env.AGENT_WORKFLOW_HOST : undefined) : args.splice(i, 2)[1]
+  if (i >= 0 || raw) {
+    const id = raw === 'gpt' ? 'codex' : raw === 'antigravity' ? 'agy' : raw
+    if (!id || !Object.hasOwn(files, id)) throw Error('支持的主会话 ' + hosts.join(', '))
+    return id as Host
+  }
+  if (!detect) return
+  const env = process.env
+  const markers = {
+    codex: env.CODEX_THREAD_ID || env.CODEX_SESSION_ID,
+    claude: env.CLAUDECODE || env.CLAUDE_CODE_SESSION_ID,
+    agy: env.AGY_SESSION_ID || env.ANTIGRAVITY_SESSION_ID,
+    gemini: env.GEMINI_CLI || env.GEMINI_SESSION_ID,
+    copilot: env.COPILOT_SESSION_ID,
+    cursor: env.CURSOR_AGENT || env.CURSOR_TRACE_ID,
+    kiro: env.KIRO_SESSION_ID,
+    qwen: env.QWEN_CODE_SESSION_ID,
+    opencode: env.OPENCODE_SESSION_ID || env.OPENCODE,
+  }
+  const matches = hosts.filter((h) => markers[h])
+  return matches.length === 1 ? matches[0] : undefined
+}
+export const toolNames = [
+  'Write',
+  'Edit',
+  'MultiEdit',
+  'NotebookEdit',
+  'apply_patch',
+  'write_to_file',
+  'replace_file_content',
+  'multi_replace_file_content',
+  'write_file',
+  'replace',
+  'edit_file',
+  'create_file',
+  'delete_file',
+  'create',
+  'edit',
+  'write',
+  'str_replace_editor',
+  'fs_write',
+  'fsWrite',
+  'multi_edit',
+  'patch',
+  'multiedit',
+]
+const matcher = '^(' + toolNames.join('|') + ')$'
+const tag = 'agent-workflow'
+const command = (host: Host) => 'agent-workflow hook --host ' + host
+const pair = (host: Host) => {
+  const cmd = command(host)
+  const action = { type: 'command', command: cmd }
+  if (host === 'agy')
+    return {
+      SessionStart: [action],
+      PreToolUse: [{ matcher, hooks: [action] }],
+    }
+  if (host === 'kiro')
+    return [
+      { name: tag + '-session', trigger: 'SessionStart', action: { ...action, command: cmd + ' --start' } },
+      { name: tag + '-tools', trigger: 'PreToolUse', action: { ...action, command: cmd + ' --tool' } },
+    ]
+  if (host === 'copilot' || host === 'cursor') {
+    const native = (flag: string) =>
+      host === 'cursor'
+        ? { command: cmd + flag }
+        : { type: 'command', bash: cmd + flag, powershell: cmd + flag }
+    return { sessionStart: [native(' --start')], preToolUse: [native(' --tool')] }
+  }
+  return {
+    SessionStart: [{ hooks: [action] }],
+    [host === 'gemini' ? 'BeforeTool' : 'PreToolUse']: [{ matcher, hooks: [action] }],
+  }
+}
+function dedicated(h: Host) {
+  if (h === 'opencode') return text(path.join(templates, 'opencode.js'))
+  if (h === 'kiro') return json({ version: 'v1', hooks: pair(h) })
+  if (h === 'copilot') return json({ version: 1, hooks: pair(h) })
+}
+const receipt = (r: Repo, h: Host) => path.join(r.state, 'hosts', hash(r.root) + '-' + h + '.json')
+export function observed(r: Repo, h: Host) {
+  const dst = file(r.root, files[h])
+  if (fs.existsSync(dst)) save(receipt(r, h), json({ at: new Date().toISOString(), digest: hash(text(dst)) }))
+}
+type Owned = { created: boolean; added: string[]; newHooks: boolean; newVersion: boolean }
+type Plan = { hosts?: Partial<Record<Host, Owned>>; codex?: boolean }
+function read(r: Repo, h: Host) {
+  const fname = files[h],
+    dst = file(r.root, fname)
+  const source = fs.existsSync(dst) ? text(dst) : undefined
+  const full = dedicated(h)
+  if (full)
+    return {
+      dst,
+      source,
+      full,
+      state:
+        source === undefined
+          ? 'missing'
+          : source.replace(/\r\n/g, '\n') === full
+            ? 'installed'
+            : 'customized',
+    }
+  const obj = source === undefined ? {} : JSON.parse(source)
+  const key = h === 'agy' ? tag : 'hooks'
+  const group = obj?.[key] ?? {}
+  const dict = (x: unknown) => !!x && typeof x === 'object' && !Array.isArray(x)
+  if (!dict(obj) || (Object.hasOwn(obj, key) && !dict(obj[key]))) throw Error('格式冲突 ' + fname)
+  const wanted = pair(h) as Record<string, unknown[]>
+  const missing: string[] = []
+  let state = 'installed'
+  if (h === 'cursor' && obj.version !== undefined && obj.version !== 1) state = 'customized'
+  for (const [ev, items] of Object.entries(wanted)) {
+    const list = group[ev] ?? []
+    if (!Array.isArray(list)) throw Error('格式冲突 ' + fname)
+    const ours = list.filter((x: unknown) => JSON.stringify(x)?.includes(command(h)))
+    if (ours.some((x: any) => x?.enabled === false || x?.hooks?.some?.((a: any) => a.enabled === false)))
+      state = 'disabled'
+    if (!ours.length) missing.push(ev)
+    else if (state !== 'disabled' && !ours.some((x: unknown) => json(x) === json(items[0])))
+      state = 'customized'
+  }
+  if (state === 'installed' && missing.length) state = 'missing'
+  if (
+    obj.disableAllHooks ||
+    obj.hooksConfig?.enabled === false ||
+    obj.enabled === false ||
+    group.enabled === false ||
+    group.disabled === true ||
+    (Array.isArray(group.disabled) && group.disabled.some((v: unknown) => String(v).includes(tag)))
+  )
+    state = 'disabled'
+  return { dst, source, obj, group, key, wanted, missing, state }
+}
+export function hostStatus(r: Repo, h: Host) {
+  try {
+    const m = file(r.root, meta + '/install.json')
+    const plan: Plan = fs.existsSync(m) ? parse(m) : {}
+    const data = read(r, h)
+    let state = data.state
+    if (h === 'codex' && data.source && state !== 'disabled') {
+      const hooks = data.group
+      if (
+        ['SessionStart', 'PreToolUse'].some((k) =>
+          hooks[k]?.some((g: any) =>
+            g.hooks?.some(
+              (a: any) => a.command === 'agent-workflow hook' && (a.enabled === false || g.enabled === false),
+            ),
+          ),
+        )
+      )
+        state = 'disabled'
+      if (
+        state !== 'disabled' &&
+        ['SessionStart', 'PreToolUse'].every((k) =>
+          hooks[k]?.some((g: any) =>
+            g.hooks?.some((a: any) => a.command === 'agent-workflow hook' && a.enabled !== false),
+          ),
+        )
+      )
+        state = 'installed'
+    }
+    if (state === 'missing' && (plan.hosts?.[h] || (h === 'codex' && plan.codex))) state = 'customized'
+    const rec = receipt(r, h)
+    const last = state === 'installed' && fs.existsSync(rec) ? parse(rec) : undefined
+    return {
+      id: h,
+      path: files[h],
+      state,
+      ...(last && last.digest === hash(data.source!) ? { lastSessionStart: last.at } : {}),
+      ...(state === 'missing' ? { nextCommand: 'agent-workflow ensure --host ' + h } : {}),
+    }
+  } catch (e) {
+    return { id: h, path: files[h], state: 'customized', message: (e as Error).message }
+  }
+}
+
+// Only edit owned entries. User settings, other products' hooks and disabled entries survive.
+export function syncHost(r: Repo, h: Host, plan: Plan, remove = false) {
+  const owned = plan.hosts?.[h]
+  if (remove && !owned) return
+  if (!remove && hostStatus(r, h).state !== 'missing') return
+  const { dst, source, full, group, key, obj, wanted, missing, state } = read(r, h)
+  if (remove && source === undefined) return
+  const info: Owned = owned ?? {
+    created: source === undefined,
+    added: [],
+    newHooks: !!obj && !(key! in obj),
+    newVersion: h === 'cursor' && obj?.version === undefined,
+  }
+  if (full) {
+    if (remove) {
+      if (state === 'installed') fs.unlinkSync(dst)
+    } else save(dst, full)
+  } else {
+    if (remove) {
+      for (const ev of info.added) {
+        const list = group[ev]
+        const pos = list?.findIndex((it: unknown) => json(it) === json(wanted![ev]?.[0]))
+        if (pos >= 0) {
+          list.splice(pos, 1)
+          if (!list.length) delete group[ev]
+        }
+      }
+      if (!Object.keys(group).length && info.newHooks) delete obj[key!]
+      if (info.newVersion && obj.version === 1 && !obj.hooks) delete obj.version
+      if (info.created && !Object.keys(obj).length) fs.unlinkSync(dst)
+      else if (json(obj) !== json(JSON.parse(source!))) save(dst, json(obj))
+    } else {
+      if (info.newVersion) obj.version = 1
+      obj[key!] = group
+      for (const ev of missing!) {
+        group[ev] = [...(group[ev] ?? []), ...wanted![ev]]
+        info.added.push(ev)
+      }
+      save(dst, json(obj))
+    }
+  }
+  fs.rmSync(receipt(r, h), { force: true })
+  if (!remove) (plan.hosts ??= {})[h] = info
+}

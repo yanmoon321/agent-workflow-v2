@@ -8,7 +8,10 @@ import { setup } from './setup.js'
 import * as fs from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { repo, config, file, meta, text, asset, type Stage } from './core.js'
-import { notes, hook, validate } from './docs.js'
+import { hostArg, hostStatus } from './hosts.js'
+import { briefing, hostHook } from './session.js'
+import { ensureHost } from './install.js'
+import { notes, validate } from './docs.js'
 import { check, install, worktree } from './install.js'
 import { status, worker, inspectJob, run, executable } from './dispatch.js'
 
@@ -21,9 +24,9 @@ async function main() {
   if (!action || ['help', '-h', '--help'].includes(action)) {
     console.log(
       'guide [主题] | memory / knowledge <官方子命令> | comet <官方命令及参数>\n' +
-        'agent-workflow init [--preset multi-role] [--config <JSON>] [--full] [--git-hooks] [--codex-hooks] [--comet [-- <comet init 参数>]] | update | uninstall | doctor\n' +
-        'config show [--json] [--models [ID]] | set <键> <值> | unset <键> | role <名> <职责> [--readonly] | executor [名称] <JSON>\ntemplate TASK|HANDOFF|GUIDE | worktree <新分支> <路径> [起点] | status [--active] [--recent N] [--json] | run <角色> <任务书> [--readonly] [--provider ID] [--model ID] [--for <实现编号>] [--dry-run]\n' +
-        'wait <ID> | done <ID> [证据] | accept <ID> --confirm | reject/close <ID> <原因> | cancel <ID> --confirm | retry <ID>\nbacklog list/add/close | reflect | correct | no-prose | notes [模块|--changed] | validate guide|handoff [文件] | check-task <任务书> | check <Git 钩子名>',
+        'agent-workflow init [--host ID] [--preset multi-role] [--config <JSON>] [--full] [--git-hooks] [--codex-hooks] [--comet [-- <comet init 参数>]] | update | uninstall | doctor | ensure [--host ID] [--json]\n' +
+        'config show [--json] [--models [ID]] | set <键> <值> | unset <键> | role <名> <职责> [--readonly] | executor [名称] <JSON>\ntemplate TASK|HANDOFF|GUIDE | worktree <新分支> <路径> [起点] | status [--active] [--host ID] [--recent N] [--json] | run <角色> <任务书> [--readonly] [--provider ID] [--model ID] [--for <实现编号>] [--wait] [--require-review] [--dry-run]\n' +
+        'wait <ID> | done <ID> [证据] [--json] | accept <ID> --confirm | reject/close <ID> <原因> | cancel <ID> --confirm | retry <ID>\nbacklog list/add/close | reflect | correct | no-prose | notes [模块|--changed] | validate guide|handoff [文件] | check-task <任务书> | check <Git 钩子名>',
     )
     return
   }
@@ -31,13 +34,26 @@ async function main() {
   if (action === 'memory' || action === 'knowledge') return official([action, ...args])
   if (action === 'guide') return guide(args)
   if (action === 'hook') {
-    const event = JSON.parse(fs.readFileSync(0, 'utf8').replace(/^\uFEFF/, ''))
+    const h = hostArg(args, false)
+    const event = JSON.parse(
+      fs
+        .readFileSync(0, 'utf8')
+        .replace(/^\uFEFF/, '')
+        .trim() || '{}',
+    )
+    if (args.includes('--start')) event.hook_event_name = 'SessionStart'
+    if (args.includes('--tool')) event.hook_event_name = 'PreToolUse'
     const r = repo(event.cwd || process.cwd())
     if (!fs.existsSync(file(r.root, meta + '/config.json'))) {
       console.log('{}')
       return
     }
-    console.log(JSON.stringify(hook(r, config(r.root), event)))
+    const out = hostHook(r, config(r.root), h ?? 'codex', event, !h)
+    if (h === 'kiro' && typeof out !== 'string' && 'block' in out) {
+      console.error(out.block)
+      process.exitCode = 2
+    } else if (typeof out === 'string') console.log(out)
+    else if (h !== 'kiro' || Object.keys(out).length) console.log(JSON.stringify(out))
     return
   }
   const r = repo()
@@ -72,9 +88,30 @@ async function main() {
       throw Error('请指定模板名称')
     return console.log(text(asset(r.root, 'templates/' + key + '.md')))
   }
-  if (action === 'status') {
+  if (action === 'ensure' || action === 'status') {
+    const ensure = action === 'ensure'
+    const h = hostArg(args)
+    const extra: Record<string, unknown> = {}
+    if (ensure && args.some((a) => a !== '--json'))
+      throw Error('用法 agent-workflow ensure [--host ID] [--json]')
+    if (ensure) {
+      if (process.env.AGENT_WORKFLOW_WORKER) throw Error('执行者不管理项目接入')
+      args.push('--active')
+      extra.instructions = briefing(r, config(r.root))
+    }
+    if (h || ensure) {
+      extra.host = h
+        ? ensure
+          ? ensureHost(r, h)
+          : hostStatus(r, h)
+        : { state: 'unknown', message: '主会话按所在平台传 --host，已跳过写入' }
+      if (!args.includes('--json')) {
+        console.log('主会话接入', extra.host)
+        if (ensure) console.log(extra.instructions)
+      }
+    }
     if (!args.some((v) => ['--json', '--active', '--recent'].includes(v))) status(r, config(r.root))
-    return overview(r, args.includes('--json'), args)
+    return overview(r, args.includes('--json'), args, extra)
   }
   if (action === 'wait') return inspectJob(r, args[0])
   const c = config(r.root)

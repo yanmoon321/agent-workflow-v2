@@ -1,6 +1,6 @@
 {
   "name": "agent-workflow",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "private": true,
   "description": "Local agent dispatch with the official Comet CLI",
   "type": "module",
@@ -16,6 +16,7 @@
     "templates",
     "README.md",
     "THIRD_PARTY.md",
+    "CONTRIBUTING.md",
     "docs",
     "examples"
   ],
