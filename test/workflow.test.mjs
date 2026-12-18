@@ -1,7 +1,7 @@
 import { checkSize } from '../dist/core.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import os from 'node:os'
@@ -54,10 +54,10 @@ test('重复安装、升级和卸载保留用户规则、模板、既有 Git 与
   write('AGENTS.md', a)
   write('.codex/hooks.json', json(user))
   write('.git/hooks/pre-commit', 'old')
-  install(r, 'init', ['--git-hooks', '--comet'])
+  install(r, 'init', ['--git-hooks', '--codex-hooks'])
   install(r, 'init', [])
   assert.equal(parse(f('.codex/hooks.json')).hooks.Stop.length, 2)
-  assert.match(text(f('.comet/config.yaml')), /archive_confirmation: automatic/)
+  assert.equal(fs.existsSync(f('.comet')), false)
   assert.equal(text(f('.git/hooks/pre-commit')), 'old')
   assert.match(text(f('.git/hooks/pre-push')), /agent-workflow check/)
   write('.agent-workflow/templates/GUIDE.md', 'custom')
@@ -221,18 +221,6 @@ test('agy 默认继承写入模式，显式配置只影响写入任务', (t) => 
   assert.equal(command(['config', 'unset', 'providers.agy.mode']).status, 0)
   assert(!preview('build').includes('--mode'))
 })
-test('个人记忆检索和经验记录可以独立设置', (t) => {
-  const { command } = setup(t)
-  assert.equal(command(['init', '--config', 'setup.json']).status, 0)
-  const query = () => JSON.parse(command(['config', 'show', '--json']).stdout).effectiveIntegrations
-  assert.deepEqual(query(), { context: false, learning: false })
-  assert.equal(command(['config', 'set', 'integrations.context', 'on']).status, 0)
-  assert.deepEqual(query(), { context: true, learning: false })
-  assert.equal(command(['config', 'set', 'integrations.context', 'off']).status, 0)
-  assert.equal(command(['config', 'set', 'integrations.learning', 'on']).status, 0)
-  assert.deepEqual(query(), { context: false, learning: true })
-})
-
 test('本地按需启用任务规模和上下文检查，取消后恢复通用配置', (t) => {
   const { r, command } = setup(t)
   install(r, 'init', [])
@@ -261,42 +249,6 @@ test('本地按需启用任务规模和上下文检查，取消后恢复通用�
   set('unset', 'guards.subagentContextTokens')
   assert.deepEqual(pre(), {})
 })
-test('Native 项目配置可发现、按项调整并恢复，保留其它字段', (t) => {
-  const { r, command, f } = setup(t)
-  install(r, 'init', [])
-  const run = (...args) => {
-    const res = command(['config', ...args])
-    assert.equal(res.status, 0, res.stderr)
-    return res.stdout
-  }
-  const show = () => JSON.parse(run('show', '--json')).comet
-  const initial = show()
-  assert.equal(initial.configured, false)
-  assert.equal(initial.native.language, 'en')
-  assert.ok(initial.editable.includes('native.language'))
-  assert.equal(initial.native.max_parallel_children, 2)
-  assert.equal(initial.native.max_verify_failures, 5)
-  assert.equal(initial.native.archive_confirmation, 'automatic')
-  assert(!fs.existsSync(f('.comet/config.yaml')))
-  run('set', 'native.max_parallel_children', '3')
-  run('set', 'native.language', 'zh-CN')
-  assert.equal(show().native.language, 'zh-CN')
-  assert.notEqual(command(['config', 'set', 'native.language', 'invalid']).status, 0)
-  assert.equal(show().native.language, 'zh-CN')
-  run('set', 'native.clarification_mode', 'sequential')
-  run('set', 'native.max_verify_failures', '4')
-  let x = show()
-  assert.equal(x.native.max_parallel_children, 3)
-  assert.equal(x.native.max_verify_failures, 4)
-  assert.equal(x.native.clarification_mode, 'sequential')
-  assert.equal(x.native.archive_confirmation, 'automatic')
-  run('set', 'native.archive_confirmation', 'required')
-  assert.equal(show().native.archive_confirmation, 'required')
-  assert.notEqual(command(['config', 'set', 'native.max_parallel_children', '0']).status, 0)
-  assert.equal(show().native.max_parallel_children, 3)
-  for (const field of x.editable) run('unset', field)
-  assert.deepEqual(show().native, initial.native)
-})
 test('按原文更新 2.0 的接手命令，保留用户改写的指引', (t) => {
   const { f, r, write } = setup(t)
   write('AGENTS.md', 'custom')
@@ -312,4 +264,37 @@ test('按原文更新 2.0 的接手命令，保留用户改写的指引', (t) =>
   install(r, 'update', [])
   install(r, 'uninstall', [])
   assert.equal(text(f('AGENTS.md')), custom)
+})
+
+test('Windows 读取者短暂占用记录时原子替换仍能完成', { skip: process.platform !== 'win32' }, async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow lock '))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 4 }))
+  const file = path.join(root, 'job.json')
+  save(file, 'prior')
+  const reader = spawn(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      "$file=[IO.File]::Open($env:AW_RECORD,'Open','Read','Read'); try { [Console]::WriteLine('ready'); [Console]::ReadLine() | Out-Null; Start-Sleep -Milliseconds 60 } finally { $file.Dispose() }",
+    ],
+    { windowsHide: true, env: { ...process.env, AW_RECORD: file } },
+  )
+  const done = new Promise((resolve, reject) => {
+    reader.once('error', reject)
+    reader.once('close', resolve)
+  })
+  try {
+    const started = await Promise.race([done, new Promise((resolve) => reader.stdout.once('data', resolve))])
+    assert.match(String(started), /ready/)
+    assert.equal(text(file), 'prior')
+    reader.stdin.end('release\n')
+    save(file, 'updated')
+    assert.equal(text(file), 'updated')
+    assert.deepEqual(fs.readdirSync(root), ['job.json'])
+  } finally {
+    reader.stdin.end()
+    await done
+  }
 })

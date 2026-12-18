@@ -1,4 +1,4 @@
-import { detected } from './providers.js'
+import { builtin, firstDetected, providerNames, validName } from './providers.js'
 import { execFileSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -49,7 +49,19 @@ export function save(f: string, s: string, mode = 0o600) {
   const tmp = f + '.' + randomUUID()
   fs.writeFileSync(tmp, s, { mode, flag: 'wx' })
   try {
-    fs.renameSync(tmp, f)
+    // Windows can briefly deny replacing a job record while a status reader has it open.
+    // Retry only the rename so neither the worker nor the write is repeated.
+    for (let wait = 10; ; wait *= 2) {
+      try {
+        fs.renameSync(tmp, f)
+        break
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+        if (process.platform !== 'win32' || wait > 160 || !['EPERM', 'EBUSY', 'EACCES'].includes(code ?? ''))
+          throw error
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait)
+      }
+    }
   } finally {
     fs.rmSync(tmp, { force: true })
   }
@@ -61,7 +73,7 @@ export function asset(root: string, name: string) {
   const local = file(root, meta + '/' + name)
   return fs.existsSync(local) ? local : file(templates, name.replace(/^templates\//, ''))
 }
-export type Provider = 'gpt' | 'agy' | 'generic'
+export type Provider = string
 export type Route = {
   description?: string
   primary?: Provider | null
@@ -78,7 +90,6 @@ export type Config = {
     Provider,
     { model: string; effort: string; limit?: number; mode?: 'inherit' | 'auto' | 'accept-edits' }
   >
-  integrations?: { context: 'auto' | 'on' | 'off'; learning: 'auto' | 'on' | 'off' }
   defaults: { primary: Provider; fallback: Provider | null; capacityRetries: number; timeoutMinutes: number }
   roles: Record<string, Route>
   guards: {
@@ -95,7 +106,6 @@ export type Config = {
     handoffReminder: boolean
     base: string
     checkUpstream: boolean
-    comet: boolean
     strictEvidence: boolean
     crossReview: string[]
     independentReview: string[]
@@ -113,10 +123,9 @@ export function config(root: string): Config {
 }
 export function resolveConfig(r: Repo, overrides: Record<string, unknown>) {
   const c: Config = parse(file(r.root, meta + '/config.json'))
-  c.providers.generic ??= { model: '', effort: '' }
-  // Only the local user can change tool execution modes and data-sharing settings.
+  for (const name of providerNames(r.state)) c.providers[name] ??= { model: '', effort: '' }
+  // Only the local user can change tool execution modes.
   c.providers.agy.mode = 'inherit'
-  c.integrations = { context: 'auto', learning: 'auto' }
   const dir = file(r.root, meta + '/roles')
   if (fs.existsSync(dir))
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -125,9 +134,16 @@ export function resolveConfig(r: Repo, overrides: Record<string, unknown>) {
         if (!Object.hasOwn(c.roles, name)) c.roles[name] = {}
       }
     }
+  let defaultId: string | undefined
+  const current = (id: string) => (id === 'auto' ? (defaultId ??= firstDetected(r.state) ?? 'auto') : id)
+  const sharedPrimary = current(c.defaults.primary)
+  const original = Object.fromEntries(
+    Object.entries(c.roles).map(([name, role]) => [name, role.primary ?? sharedPrimary]),
+  )
   for (const [key, value] of Object.entries(overrides)) {
+    if (key === 'integrations.context' || key === 'integrations.learning') continue // Ignore old local options.
     if (
-      !/^(?:guards\.(?:maxFiles|maxCriteria|subagentContextTokens)|integrations\.(?:context|learning)|providers\.agy\.mode|defaults\.(?:primary|fallback|timeoutMinutes|capacityRetries)|preferences\.(?:stallMinutes|rethinkAfter)|providers\.(?:gpt|agy|generic)\.(?:model|effort|limit)|roles\.[a-zA-Z][a-zA-Z0-9_-]*\.(?:primary|fallback|model|effort))$/.test(
+      !/^(?:guards\.(?:maxFiles|maxCriteria|subagentContextTokens)|providers\.agy\.mode|defaults\.(?:primary|fallback|timeoutMinutes|capacityRetries)|preferences\.(?:stallMinutes|rethinkAfter)|providers\.[a-z][a-z0-9_-]*\.(?:model|effort|limit)|roles\.[a-zA-Z][a-zA-Z0-9_-]*\.(?:primary|fallback|model|effort))$/.test(
         key,
       )
     )
@@ -138,13 +154,29 @@ export function resolveConfig(r: Repo, overrides: Record<string, unknown>) {
       if (!Object.hasOwn(parent, k)) throw Error('角色或配置项不存在 ' + k)
       parent = parent[k]
     }
+    if (parts[0] === 'roles' && ['model', 'effort'].includes(parts[2]) && value && typeof value === 'object')
+      continue
     parent[parts.at(-1)!] = value
   }
   if (!['inherit', 'auto', 'accept-edits'].includes(c.providers.agy.mode!))
     throw Error('agy 的本机写入模式可选 inherit、auto、accept-edits')
-  if (!Object.values(c.integrations).every((x) => ['auto', 'on', 'off'].includes(x)))
-    throw Error('上下文和经验记录可选 auto、on、off')
-  if (String(c.defaults.primary) === 'auto') c.defaults.primary = detected(r.state)[0] ?? 'gpt'
+  c.defaults.primary = current(c.defaults.primary)
+  for (const [name, role] of Object.entries(c.roles)) {
+    // A role's model and effort belong to the CLI they were configured for.
+    const id = role.primary ?? c.defaults.primary
+    for (const key of ['model', 'effort'] as const) {
+      const local = overrides['roles.' + name + '.' + key]
+      if (id !== original[name] && typeof local !== 'string') delete role[key]
+      if (
+        local &&
+        typeof local === 'object' &&
+        'provider' in local &&
+        local.provider === id &&
+        'value' in local
+      )
+        role[key] = local.value as string
+    }
+  }
   return validateConfig(r.root, c)
 }
 export function validateConfig(root: string, c: Config) {
@@ -160,6 +192,7 @@ export function validateConfig(root: string, c: Config) {
     !num(c.documents.noteBudgetKiB)
   )
     throw Error('配置版本或限制值无效')
+  for (const name of Object.keys(c.providers)) if (!validName(name)) throw Error('无效通道 ' + name)
   for (const p of Object.values(c.providers))
     if (p.limit != null && !num(p.limit)) throw Error('可选并发上限必须是正整数')
   for (const n of [c.guards.maxCriteria, c.guards.maxFiles, c.guards.subagentContextTokens])
@@ -168,9 +201,9 @@ export function validateConfig(root: string, c: Config) {
     for (const p of [role.primary, role.fallback])
       if (
         p != null &&
-        p !== 'gpt' &&
-        p !== 'agy' &&
+        !builtin(p) &&
         p !== 'generic' &&
+        !Object.hasOwn(c.providers, p) &&
         !(String(p) === 'auto' && role === c.defaults && p === c.defaults.primary)
       )
         throw Error('未知通道 ' + p)
@@ -188,7 +221,6 @@ export function validateConfig(root: string, c: Config) {
       pref.autoReview,
       pref.handoffReminder,
       pref.checkUpstream,
-      pref.comet,
       pref.strictEvidence,
       c.guards.requireModel,
     ].every((x) => typeof x === 'boolean')

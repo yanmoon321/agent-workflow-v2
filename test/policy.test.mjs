@@ -9,7 +9,7 @@ import { git, cli, hash, json, repo, config, save, text, parse } from '../dist/c
 import { install, worktree, check } from '../dist/install.js'
 import { setup } from '../dist/setup.js'
 import { hook } from '../dist/docs.js'
-import { comet, checkTask, backlog } from '../dist/policy.js'
+import { checkTask, backlog } from '../dist/policy.js'
 import { classify, snapshot, live } from '../dist/runtime.js'
 import { transition, run, worker, inspectJob, record } from '../dist/dispatch.js'
 
@@ -90,21 +90,6 @@ test('文档目标、确认的参数绑定和压缩后交接', async (t) => {
   assert.equal(stop().permissionDecision, 'deny')
   evt('PreCompact')
   assert.match(prompt('继续'), /交接提醒/)
-})
-test('Comet 多需求、分支及阶段约束', async (t) => {
-  const { r, c, f } = await fixture(t, { comet: true })
-  const first = { name: 'a', phase: 'shape', status: 'active' }
-  const read = () => ({ workflows: { native: { changes: [first, { name: 'b', phase: 'build' }] } } })
-  assert.throws(() => comet(r, c, true, read), /不明确/)
-  const set = (branch) =>
-    save(f('.comet/current-change.json'), json({ workflow: 'native', change: 'a', branch }))
-  set('other')
-  assert.throws(() => comet(r, c, true, read), /分支/)
-  set('main')
-  assert.equal(comet(r, c, false, read), 'native/a/shape')
-  assert.throws(() => comet(r, c, true, read), /Build/)
-  first.phase = 'build'
-  assert.equal(comet(r, c, true, read), 'native/a/build')
 })
 test('诊断分类仅使用末尾诊断行', () => {
   for (const s of [

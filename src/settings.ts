@@ -1,4 +1,3 @@
-import { info } from './experience.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
@@ -15,46 +14,20 @@ import {
   file,
   meta,
 } from './core.js'
-import { adapter, detected, validateAdapter } from './providers.js'
+import {
+  builtin,
+  capabilities as describe,
+  detected,
+  registered,
+  validName,
+  validateAdapter,
+} from './providers.js'
 
-import { cometVersion, projectNative, setNative } from './comet.js'
-const managed = [
-  'language',
-  'max_parallel_children',
-  'max_verify_failures',
-  'clarification_mode',
-  'archive_confirmation',
-] as const
-async function nativeSettings(r: Repo, update?: { key: string; value?: string }) {
-  const { path: file, exists, defaults, native } = projectNative(r.root)
-  if (update) {
-    const key = managed.find((k) => 'native.' + k === update.key)
-    if (!key) throw Error('可修改 ' + managed.map((s) => 'native.' + s).join(', '))
-    if (!exists && update.value === undefined) return
-    const value =
-      update.value === undefined
-        ? defaults[key]
-        : key.startsWith('max_')
-          ? Number(update.value)
-          : update.value
-    return setNative(r.root, key, value)
-  }
-  return {
-    version: cometVersion,
-    file,
-    configured: exists,
-    native,
-    editable: managed.map((k) => 'native.' + k),
-  }
-}
+import { discover } from './models.js'
 export async function settings(r: Repo, args: string[]) {
   const [op = 'show', key, value, ...rest] = args.filter((a) => a !== '--json')
-  if (key?.startsWith('native.') && ['set', 'unset'].includes(op)) {
-    if (process.env.AGENT_WORKFLOW_WORKER) throw Error('执行者不能修改配置')
-    if (rest.length || (op === 'set') !== (value !== undefined))
-      throw Error('config set native.配置项 值 或 config unset native.配置项')
-    return nativeSettings(r, { key, value })
-  }
+  if (op === 'show' && ((key && key !== '--models') || rest.length))
+    throw Error('config show [--json] [--models [ID]]')
   const shared = file(r.root, meta + '/config.json'),
     local = path.join(r.state, 'local.json')
   const load = () => (fs.existsSync(local) ? parse(local) : {})
@@ -62,9 +35,12 @@ export async function settings(r: Repo, args: string[]) {
   if (op !== 'show')
     locked(r.state, () => {
       if (process.env.AGENT_WORKFLOW_WORKER) throw Error('执行者不能修改配置')
-      if (op === 'executor' && key && !value) {
-        const spec = validateAdapter(parse(key))
-        save(path.join(r.state, 'executor.json'), json(spec))
+      if (op === 'executor' && key && !rest.length) {
+        const id = value ? key : 'generic'
+        if (!validName(id) || builtin(id)) throw Error('自定义名称无效或与内置通道冲突 ' + id)
+        const spec = validateAdapter(parse(value ?? key))
+        if (id === 'generic') save(path.join(r.state, 'executor.json'), json(spec))
+        else save(path.join(r.state, 'executors.json'), json({ ...registered(r.state), [id]: spec }))
         return
       }
       if (
@@ -86,12 +62,13 @@ export async function settings(r: Repo, args: string[]) {
       }
       if (!key || rest.length || (op !== 'set' && op !== 'unset') || (op === 'set') !== (value !== undefined))
         throw Error(
-          'config show [--json] | set <键> <值> | unset <键> | role <名称> <职责> [--readonly] | executor <本机 JSON>',
+          'config show [--json] | set <键> <值> | unset <键> | role <名称> <职责> [--readonly] | executor [名称] <本机 JSON>',
         )
       const next = load()
+      const previous = key.endsWith('.primary') ? resolveConfig(r, next) : undefined
       if (op === 'unset') delete next[key]
       else {
-        if (key === '__proto__') throw Error('无效设置')
+        if (key === '__proto__' || key.startsWith('integrations.')) throw Error('无效设置')
         next[key] =
           /\.(?:limit|stallMinutes|rethinkAfter|maxFiles|maxCriteria|subagentContextTokens|timeoutMinutes|capacityRetries)$/.test(
             key,
@@ -102,6 +79,24 @@ export async function settings(r: Repo, args: string[]) {
               : value
       }
       const c = resolveConfig(r, next)
+      if (previous) {
+        for (const [name, route] of Object.entries(c.roles)) {
+          if (
+            (route.primary ?? c.defaults.primary) ===
+            (previous.roles[name].primary ?? previous.defaults.primary)
+          )
+            continue
+          // Migrate old, unscoped values without losing the user's preference.
+          for (const field of ['model', 'effort']) {
+            const k = 'roles.' + name + '.' + field
+            if (typeof next[k] === 'string')
+              next[k] = {
+                provider: previous.roles[name].primary ?? previous.defaults.primary,
+                value: next[k],
+              }
+          }
+        }
+      }
       if (op === 'set') {
         const provider = (
           key.startsWith('roles.')
@@ -111,11 +106,18 @@ export async function settings(r: Repo, args: string[]) {
               : c.defaults.primary
         ) as Provider
         const id = key.endsWith('.fallback') ? next[key] : provider
-        if (id && /\.(?:primary|fallback|model|effort)$/.test(key) && !detected(r.state).includes(id))
+        if (
+          id &&
+          !(key === 'defaults.primary' && value === 'auto') &&
+          /\.(?:primary|fallback|model|effort)$/.test(key) &&
+          !detected(r.state).includes(id)
+        )
           throw Error('本机没有可用的 ' + id)
-        if (provider === 'generic' && /\.(model|effort)$/.test(key)) {
+        if (/\.(model|effort)$/.test(key)) {
           const arg = key.endsWith('.model') ? 'modelArgs' : 'effortArgs'
-          if (!adapter(r.state)[arg]?.some((x) => x.includes('{value}'))) throw Error('执行器未声明 ' + arg)
+          if (!describe(provider, r.state)[arg === 'modelArgs' ? 'model' : 'effort'])
+            throw Error('执行器未声明 ' + arg)
+          if (key.startsWith('roles.')) next[key] = { provider, value }
         }
       }
       save(local, json(next))
@@ -123,13 +125,33 @@ export async function settings(r: Repo, args: string[]) {
   const c = config(r.root),
     overrides = load(),
     available = detected(r.state)
+  const queryModels = op === 'show' && key === '--models'
+  if (queryModels && value && !available.includes(value)) throw Error('本机没有可用的 ' + value)
+  const discovery = queryModels
+    ? Object.fromEntries(
+        await Promise.all(
+          (value ? [value] : available).map(async (id) => [id, await discover(r, id)] as const),
+        ),
+      )
+    : undefined
+  // Keep the config show interface flat, exposing only active role overrides.
+  for (const k of Object.keys(overrides)) {
+    const item = overrides[k]
+    if (k.startsWith('roles.') && item && typeof item === 'object') {
+      const route = c.roles[k.split('.')[1]]
+      if ((route.primary ?? c.defaults.primary) === item.provider) overrides[k] = item.value
+      else delete overrides[k]
+    }
+  }
   const source = (k: string) => ({ file: Object.hasOwn(overrides, k) ? local : shared, key: k })
-  const comet = await nativeSettings(r)
   const roles = Object.entries(c.roles).map(([name, role]) => {
     const p = role.primary ?? c.defaults.primary,
-      provider = c.providers[p],
+      provider = c.providers[p] ?? { model: '', effort: '' },
       prefix = 'roles.' + name + '.'
     const src = (k: 'model' | 'effort') => source((role[k] ? prefix : 'providers.' + p + '.') + k)
+    const model = role.model || provider.model || null
+    const effort = role.effort || provider.effort || null
+    const details = discovery?.[p]
     return {
       name,
       description: role.description ?? '',
@@ -138,8 +160,14 @@ export async function settings(r: Repo, args: string[]) {
       provider: p,
       available: available.includes(p),
       fallback: role.fallback === undefined ? c.defaults.fallback : role.fallback,
-      model: role.model || provider.model || null,
-      effort: role.effort || provider.effort || null,
+      model,
+      effort,
+      effective: details && {
+        model: model ?? details.model,
+        effort: effort ?? (model && model !== details.model ? null : details.effort),
+        modelSource: model ? src('model').file : details.source,
+        effortSource: effort ? src('effort').file : details.source,
+      },
       source: {
         provider: source(role.primary ? prefix + 'primary' : 'defaults.primary'),
         fallback: source(role.fallback === undefined ? 'defaults.fallback' : prefix + 'fallback'),
@@ -148,16 +176,7 @@ export async function settings(r: Repo, args: string[]) {
       },
     }
   })
-  const capabilities = available.map((provider) => {
-    const spec = provider === 'generic' ? adapter(r.state) : null
-    return {
-      provider,
-      readOnly: !spec || !!spec.readOnlyArgs,
-      model: !spec || !!spec.modelArgs?.some((x) => x.includes('{value}')),
-      effort: !spec || !!spec.effortArgs?.some((x) => x.includes('{value}')),
-      modelAccess: 'unverified',
-    }
-  })
+  const capabilities = available.map((p) => describe(p, r.state))
   if (args.includes('--json'))
     console.log(
       json({
@@ -167,10 +186,8 @@ export async function settings(r: Repo, args: string[]) {
         overrides,
         roles,
         capabilities,
+        discovery,
         guards: c.guards,
-        comet,
-        integrations: c.integrations,
-        effectiveIntegrations: info(r, c),
         defaults: c.defaults,
         preferences: c.preferences,
         providers: c.providers,
@@ -178,29 +195,38 @@ export async function settings(r: Repo, args: string[]) {
     )
   else {
     console.table(
-      roles.map(({ name, description, readOnly, provider, available, fallback, model, effort, source }) => ({
-        角色: name,
-        用途: description,
-        只读: readOnly,
-        执行器: provider,
-        已检测: available,
-        备用: fallback ?? '无',
-        模型: model ?? '继承',
-        档位: effort ?? '继承',
-        模型来源: source.model.file === local ? '本机' : '项目',
-      })),
+      roles.map(
+        ({
+          name,
+          description,
+          readOnly,
+          provider,
+          available,
+          fallback,
+          model,
+          effort,
+          effective,
+          source,
+        }) => ({
+          角色: name,
+          用途: description,
+          只读: readOnly,
+          执行器: provider,
+          已检测: available,
+          备用: fallback ?? '无',
+          模型: effective?.model ?? model ?? '继承',
+          档位: effective?.effort ?? effort ?? '继承',
+          模型来源: model ? (source.model.file === local ? '本机' : '项目') : '执行器',
+        }),
+      ),
     )
+    for (const [id, d] of Object.entries(discovery ?? {}))
+      console.log(id, d.source, d.model ?? '继承', d.effort ?? '', d.models.map((m) => m.id).join(', '))
     console.log(
-      'Comet',
-      comet?.file,
-      comet?.configured ? '项目配置' : '首次启用时生效',
-      comet?.native,
       '可选检查',
       c.guards,
     )
     console.log(
-      '联动',
-      info(r, c),
       'agy 写入模式',
       c.providers.agy.mode,
       '\n团队',

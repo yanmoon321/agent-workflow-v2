@@ -1,14 +1,15 @@
 {
   "name": "agent-workflow",
-  "version": "2.2.0",
+  "version": "2.4.0-dispatch.1",
   "private": true,
-  "description": "Project-local agent dispatch with Comet Native",
+  "description": "Local agent dispatch with the official Comet CLI",
   "type": "module",
   "engines": {
     "node": "^22.18.0 || >=24"
   },
   "bin": {
-    "agent-workflow": "dist/cli.js"
+    "agent-workflow": "dist/cli.js",
+    "comet": "node_modules/@rpamis/comet/bin/comet.js"
   },
   "files": [
     "dist",
@@ -19,21 +20,24 @@
     "examples"
   ],
   "scripts": {
-    "build": "tsc && node scripts/comet-defaults.mjs",
+    "build": "tsc",
     "prepare": "npm run build",
-    "test": "npm run build && node --test test/*.test.mjs",
-    "test:flow": "npm run build && node test/scenario.mjs light && node test/scenario.mjs redo && node test/scenario.mjs multi && node test/scenario.mjs retry && node test/scenario.mjs decision && node test/scenario.mjs cancel && node test/scenario.mjs team && node test/scenario.mjs timeline && node test/scenario.mjs team-redo && node test/scenario.mjs plugins && node test/scenario.mjs delegated && node test/scenario.mjs evolution && node test/scenario.mjs request && node test/scenario.mjs automatic"
+    "test": "npm run build && node --test test/*.test.mjs"
   },
   "devDependencies": {
     "@types/node": "22.20.8",
     "typescript": "5.9.3"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "2.15.0",
     "@rpamis/comet": "0.5.9",
-    "yaml": "2.9.1"
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
   },
   "bundleDependencies": [
+    "@agentclientprotocol/sdk",
     "@rpamis/comet",
-    "yaml"
+    "yaml",
+    "zod"
   ]
 }

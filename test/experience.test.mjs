@@ -22,6 +22,7 @@ for (const lang of ['en', 'zh-CN']) test('按项目语言原样读取官方技�
   assert.equal(version, cometVersion)
   const base = path.resolve(path.dirname(cometBin), '../assets', lang === 'zh-CN' ? 'skills-zh' : 'skills')
   for (const topic of [
+    'comet',
     'native',
     'clarification',
     'artifacts',
@@ -37,7 +38,7 @@ for (const lang of ['en', 'zh-CN']) test('按项目语言原样读取官方技�
       base,
       key === 'platform'
         ? 'comet/reference/platform-execution.md'
-        : key === 'native'
+        : key === 'comet' ? 'comet/SKILL.md' : key === 'native'
           ? 'comet-native/SKILL.md'
           : 'comet-native/reference/' + key + '.md',
     )

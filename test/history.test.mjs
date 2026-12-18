@@ -49,11 +49,10 @@ test('模拟 52 周的多任务记录，按季度验证跨进程接续、返工�
     if (open) open()
     for (let change = 0; change < 4; change++) {
       const name = 'week-' + week + '-' + change
-      const folder = path.join(data, 'flows', name)
-      fs.mkdirSync(folder, { recursive: true })
+      const ids = []
       const jobs =
         change === 3 ? [...roles.slice(0, 4), ['build', 'ui'], ['verify', 'ui'], ...roles.slice(4)] : roles
-      const history = jobs.map(([role, child], n) => {
+      jobs.forEach(([role, child], n) => {
         const id = randomUUID()
         const clock = epoch + ((week - 1) * 7 + change) * 86400000 + n * 60000
         const start = new Date(clock).toISOString(),
@@ -69,62 +68,42 @@ test('模拟 52 周的多任务记录，按季度验证跨进程接续、返工�
             root: elsewhere,
             role,
             provider: 'generic',
-            status: 'done',
-            binding: { change: name },
+            status: 'closed',
+            previous: change === 3 && n === 4 ? ids[1] : undefined,
           }),
         )
         fs.writeFileSync(path.join(runs, id + '.md'), name + '/' + n)
-        return {
-          job: id,
-          task: { role, child, actionId: name + '-' + n, projectRoot: elsewhere },
-          submitted: true,
-        }
+        ids.push(id)
       })
-      const flow = { name, history, owner: elsewhere, status: 'completed', phase: 'archive', decisions: [] }
-      const save = () => fs.writeFileSync(path.join(folder, 'flow.json'), JSON.stringify(flow))
       if (change === 3 && week % 13 === 0) {
-        flow.status = 'active'
-        flow.phase = 'verify'
-        history.at(-1).submitted = false
-        open = () => {
-          history.at(-1).submitted = true
-          flow.status = 'completed'
-          flow.phase = 'archive'
-          save()
-          open = undefined
-        }
+        const file = path.join(runs, ids.at(-1) + '.json')
+        const job = JSON.parse(fs.readFileSync(file, 'utf8'))
+        const save = status => fs.writeFileSync(file, JSON.stringify({ ...job, status }))
+        save('review')
+        open = () => { save('closed'); open = undefined }
       }
-      save()
     }
     if (week % 13 === 0) {
       const state = JSON.parse(run(process.execPath, cli, 'status', '--json'))
       assert.equal(state.total, week * 26)
-      assert.equal(state.flows.length, week * 4)
-      assert.equal(
-        state.flows.reduce((n, f) => n + f.rework, 0),
-        week,
-      )
+      assert.equal(state.redispatches, week)
       assert.equal(new Set(state.jobs.map((j) => j.id)).size, state.total)
       assert(state.jobs.every((j) => j.elapsedSeconds === 30))
-      const pending = state.flows.filter((f) => f.pending.length)
+      const pending = state.jobs.filter(j => j.status === 'review')
       assert.equal(pending.length, 1)
-      const [flow] = pending
-      assert.equal(flow.next, 'flow resume week-' + week + '-3')
-      const job = state.jobs.find((j) => j.id === flow.pending[0])
-      assert.equal(fs.readFileSync(job.report, 'utf8'), flow.name + '/7')
+      const [job] = pending
+      assert.equal(fs.readFileSync(job.report, 'utf8'), 'week-' + week + '-3/7')
       if (week === 52) {
         const active = JSON.parse(run(process.execPath, cli, 'status', '--active', '--json'))
         assert.deepEqual(
           active.jobs.map((j) => j.id),
-          flow.pending,
+          [job.id],
         )
-        assert.equal(active.flows.length, 1)
         const recent = JSON.parse(run(process.execPath, cli, 'status', '--recent', '10', '--json'))
         assert.equal(recent.jobs.length, 10)
-        assert.equal(recent.flows.length, 10)
         assert.equal(recent.jobs[0].id, job.id)
       }
-      console.log('weekly snapshot', week, state.flows.length, state.total, 'one pending')
+      console.log('weekly snapshot', week, state.redispatches, state.total, 'one pending')
     }
   }
 })

@@ -1,4 +1,4 @@
-import { checkTask, comet } from './policy.js'
+import { checkTask } from './policy.js'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { file, asset, git, hash, json, meta, parse, save, text, type Repo, type Config } from './core.js'
@@ -151,7 +151,6 @@ export function hook(r: Repo, c: Config, i: Input) {
         const message = String(t.message ?? t.prompt ?? '')
         if (!/^(?:只读|read-only)[:：\s]/i.test(message)) {
           checkTask(r, c, message)
-          comet(r, c, true)
         }
       } catch (e) {
         return deny((e as Error).message)
@@ -196,21 +195,13 @@ export function hook(r: Repo, c: Config, i: Input) {
   }
   if (event === 'SessionStart') {
     if (process.env.AGENT_WORKFLOW_WORKER) return context('只执行收到的任务书，不接手其他任务。')
-    let phase = ''
-    try {
-      phase = comet(r, c)
-    } catch (e) {
-      phase = '暂停实现，先核对 Comet：' + (e as Error).message
-    }
     return context(
-      '当前需求 ' +
-        (phase || '未绑定') +
-        '。主会话偏好 ' +
+      '主会话偏好 ' +
         (c.preferences.coordinator || '沿用宿主') +
         '，内置子代理偏好 ' +
         (c.preferences.nativeModel || '沿用宿主') +
         '。' +
-        '询问角色或模型时主动运行 agent-workflow config show --json。按项目 AGENTS.md 协作，接手时核对当前分支、agent-workflow status --active --json 和 ' +
+        '询问分工时查 agent-workflow config show --json，查询模型时按需加 --models。按项目 AGENTS.md 协作，接手时核对当前分支、agent-workflow status --active --json 和 ' +
         c.documents.handoff +
         '，以本轮用户要求为准。',
     )

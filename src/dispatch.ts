@@ -1,8 +1,7 @@
-import { executable, adapter } from './providers.js'
+import { executable, builtin, parameters } from './providers.js'
 export { executable }
-import { lookup, type ContextInfo } from './experience.js'
 import { stamp, live, stopTree, classify, snapshot } from './runtime.js'
-import { comet, checkTask } from './policy.js'
+import { checkTask } from './policy.js'
 import { spawn } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -26,19 +25,10 @@ import {
   type Provider,
 } from './core.js'
 
-export type Binding = {
-  query?: string
-  phase?: string
-  owner: string
-  change: string
-  action: string
-  session: string
-  body: string
-}
 export type Job = {
-  binding?: Binding
-  context?: ContextInfo
+  binding?: { change: string } // Historical records only.
   agyMode?: string
+  warning?: string
   id: string
   root: string
   role: string
@@ -50,15 +40,7 @@ export type Job = {
   model?: string
   effort?: string
   status:
-    | 'running'
-    | 'review'
-    | 'done'
-    | 'failed'
-    | 'cancelled'
-    | 'rejected'
-    | 'superseded'
-    | 'accepted'
-    | 'closed'
+    'running' | 'review' | 'done' | 'failed' | 'cancelled' | 'rejected' | 'superseded' | 'accepted' | 'closed'
   stamp?: string
   child?: number
   childStamp?: string
@@ -69,7 +51,6 @@ export type Job = {
   reason?: string
   evidence?: string
   args?: string[]
-  phase?: string
   end?: string
   references?: string
   snapshot?: string
@@ -147,14 +128,13 @@ export function status(r: Repo, c?: Config) {
             (c?.preferences.stallMinutes && idle >= c.preferences.stallMinutes ? '，可能停滞' : '')
         : '',
       j.binding
-        ? 'agent-workflow flow status ' + j.binding.change
+        ? '旧版任务 ' + j.binding.change
         : interrupted || ['failed', 'rejected', 'cancelled'].includes(j.status)
           ? '核对现场后执行 agent-workflow retry ' + j.id
           : '',
       j.root === r.root && handoff && last > handoff ? '交接记录可能过期' : '',
     )
   }
-  if (c?.preferences.comet) console.log('Comet', comet(r, c) || '未绑定')
 }
 function slots(r: Repo, c: Config, j: Job) {
   const running = jobs(r).filter((x) => x.id !== j.id && active(x))
@@ -172,7 +152,7 @@ function command(c: Config, j: Job, out: string, launcher: Launcher = executable
     provider = c.providers[p]
   const model = j.model || provider.model,
     effort = j.effort || provider.effort
-  const instruction = [c.roles[j.role].description, rolePrompt(j.binding?.owner ?? j.root, j.role)]
+  const instruction = [c.roles[j.role].description, rolePrompt(j.root, j.role)]
     .filter(Boolean)
     .join('。')
   const prompt =
@@ -193,27 +173,9 @@ function command(c: Config, j: Job, out: string, launcher: Launcher = executable
     (p === 'agy'
       ? '非交互模式。文件读写优先使用内置文件工具。仅在任务确实需要且已获许可时执行终端命令，遇到权限限制说明缺失证据，不得自行越权。'
       : '') +
-    (j.binding
-      ? '遵守本次任务指定的 JSON 输出格式。'
-      : '无法执行时首行必须是 [BLOCKED]，自测失败用 [FAILED]。')
+    '无法执行时首行必须是 [BLOCKED]，自测失败用 [FAILED]。'
   const state = repo(j.root).state
   const args = launcher(p, state)
-  if (p === 'generic') {
-    const spec = adapter(state)
-    if (j.readOnly) {
-      if (!spec.readOnlyArgs) throw Error('未声明只读参数 readOnlyArgs')
-      args.push(...spec.readOnlyArgs)
-    }
-    for (const [key, value] of [
-      ['modelArgs', model],
-      ['effortArgs', effort],
-    ] as const)
-      if (value) {
-        if (!spec[key]?.some((x) => x.includes('{value}'))) throw Error('执行器不支持 ' + key)
-        args.push(...spec[key]!.map((x) => x.replaceAll('{value}', () => value)))
-      }
-    return [...args, prompt]
-  }
   if (p === 'gpt') {
     args.push(
       'exec',
@@ -226,21 +188,13 @@ function command(c: Config, j: Job, out: string, launcher: Launcher = executable
       '-o',
       out,
     )
-
-    if (model) args.push('-m', model)
-    if (effort) args.push('-c', 'model_reasoning_effort=' + JSON.stringify(effort))
-    args.push(prompt)
-  } else {
+  } else if (p === 'agy') {
     const mode = j.readOnly ? 'plan' : (provider.mode ?? 'inherit')
     j.agyMode = mode
     args.push('--sandbox')
-    if (mode !== 'inherit') args.push('--mode', mode)
-    args.push('--output-format', 'text')
-    if (model) args.push('--model', model)
-    if (effort) args.push('--effort', effort)
-    args.push('-p', prompt)
+    if (!j.readOnly && mode !== 'inherit') args.push('--mode', mode)
   }
-  return args
+  return [...args, ...parameters(p, state, j.readOnly, model, effort), prompt]
 }
 function head(root: string) {
   try {
@@ -249,8 +203,8 @@ function head(root: string) {
     return 'unborn'
   }
 }
-const baseline = (r: Repo, task: string, body?: string) =>
-  hash(json([body ?? text(file(r.root, task)), head(r.root), git(r.root, 'branch', '--show-current')]))
+const baseline = (r: Repo, task: string) =>
+  hash(json([text(file(r.root, task)), head(r.root), git(r.root, 'branch', '--show-current')]))
 export function run(
   r: Repo,
   c: Config,
@@ -258,17 +212,14 @@ export function run(
   task: string,
   args: string[],
   previous?: Job,
-  binding?: Binding,
 ) {
   if (process.env.AGENT_WORKFLOW_WORKER) throw Error('禁止递归派发')
   if (!Object.hasOwn(c.roles, role) || !task)
-    throw Error(
-      '用法：run <角色> <项目内任务书路径> [--provider gpt|agy|generic] [--model ID] [--readonly] [--dry-run]',
-    )
+    throw Error('用法：run <角色> <项目内任务书路径> [--provider ID] [--model ID] [--readonly] [--dry-run]')
   const invocation = [...args]
   let parent: Job | undefined
   const route = c.roles[role],
-    id = binding?.session ?? randomUUID()
+    id = randomUUID()
   let provider = route.primary ?? c.defaults.primary,
     model = route.model,
     effort = route.effort
@@ -287,7 +238,7 @@ export function run(
         throw Error('需要本 worktree 待复查的实现任务和同一份原始任务书')
     } else if (flag === '--provider') {
       const p = args.shift()
-      if (p !== 'gpt' && p !== 'agy' && p !== 'generic') throw Error('请选择 gpt、agy 或 generic')
+      if (!p || !Object.hasOwn(c.providers, p)) throw Error('未知通道 ' + p)
       if (provider !== p) {
         model = undefined
         effort = undefined
@@ -300,24 +251,17 @@ export function run(
       fallback = null
     } else throw Error('不支持的参数 ' + flag)
   }
-  if (!binding && !readOnly && c.preferences.crossReview.includes(role)) {
+  if (provider === 'auto') throw Error('未检测到外部执行器，主会话可直接处理任务')
+  if (!readOnly && c.preferences.crossReview.includes(role)) {
     const reviewer = c.roles.review?.primary ?? c.defaults.primary
     if (!c.roles.review || (!dry && reviewer === provider))
       throw Error('项目要求跨通道复查，请先配置可用的 review 通道')
     if (!dry) executable(reviewer, r.state)
   }
-  const content = binding?.body ?? text(file(r.root, task))
+  const content = text(file(r.root, task))
   if (!content.trim() || content.includes('<可观察的完成条件>')) throw Error('请先填写任务书')
-  const refs = readOnly || binding ? [] : checkTask(r, c, content, true)
-  const phase = binding ? '' : comet(r, c, !readOnly)
-  if (
-    previous &&
-    (previous.phase ?? '').split('/').slice(0, 2).join('/') !== phase.split('/').slice(0, 2).join('/')
-  )
-    throw Error('Comet 需求已变化，请新建任务')
+  const refs = readOnly ? [] : checkTask(r, c, content, true)
   if (parent) {
-    if ((parent.phase ?? '').split('/').slice(0, 2).join('/') !== phase.split('/').slice(0, 2).join('/'))
-      throw Error('复查与原任务的 Comet 需求不一致')
     if (parent.revision !== baseline(r, parent.task) || parent.snapshot !== snapshot(r))
       throw Error('实现现场已变化，请重新核对')
     if (role === 'review' && c.preferences.crossReview.includes(parent.role)) {
@@ -332,7 +276,6 @@ export function run(
   )
   if (parent && !parent.criteria?.length) throw Error('关联复查需要原任务包含 A 编号')
   if (
-    !binding &&
     (c.preferences.strictEvidence ||
       (!readOnly &&
         (c.preferences.crossReview.includes(role) || c.preferences.independentReview.includes(role)))) &&
@@ -341,15 +284,13 @@ export function run(
     throw Error('请填写 A 编号验收项')
   const job: Job = {
     id,
-    phase: binding ? undefined : phase,
-    binding,
     criteria: parent?.criteria ?? ids,
     parent: parent?.id,
     previous: previous?.id,
     rounds: previous?.rounds ?? 0,
     reason: previous?.reason,
     args: invocation,
-    references: binding ? undefined : hash(json(refs)),
+    references: hash(json(refs)),
     role,
     provider,
     readOnly,
@@ -358,7 +299,7 @@ export function run(
     fallback: fallback === provider ? null : fallback,
     root: r.root,
     task,
-    baseline: baseline(r, task, binding?.body),
+    baseline: baseline(r, task),
     status: 'running',
     pid: 0,
     start: new Date().toISOString(),
@@ -370,7 +311,7 @@ export function run(
         provider,
         fallback: job.fallback,
         command: command(c, job, '<report>', (p, state) =>
-          p === 'generic' ? executable(p, state) : [p === 'gpt' ? 'codex' : 'agy'],
+          builtin(p) ? [builtin(p)!.commands[0]] : executable(p, state),
         ),
       }),
     )
@@ -381,6 +322,13 @@ export function run(
     if (previous && parse(record(r, previous.id)).status !== previous.status) throw Error('原任务状态已变化')
     slots(r, c, job)
     executable(provider, r.state)
+    parameters(
+      provider,
+      r.state,
+      readOnly,
+      job.model || c.providers[provider].model,
+      job.effort || c.providers[provider].effort,
+    )
     fs.mkdirSync(folder(r), { recursive: true, mode: 0o700 })
     const boot = fs.openSync(path.join(folder(r), id + '.startup.log'), 'wx', 0o600)
     const child = (() => {
@@ -403,28 +351,25 @@ export function run(
     put(r, job)
     if (previous) put(r, { ...previous, status: 'superseded' })
   })
-  if (!binding) console.log(id)
+  console.log(id)
   return id
 }
 
 type Launcher = (provider: Provider, state?: string) => string[]
-async function attempt(r: Repo, c: Config, j: Job, launcher: Launcher, advice: string) {
+async function attempt(r: Repo, c: Config, j: Job, launcher: Launcher) {
   j.attempts++
   put(r, j)
   const log = path.join(folder(r), j.id + '.' + j.attempts + '.log')
   const candidate = log + '.out'
   const [exe, ...args] = command(c, j, candidate, launcher)
-  const taskBody = j.binding?.body ?? text(file(r.root, j.task))
+  const taskBody = text(file(r.root, j.task))
   const instruction = args.pop()!
   const body = '\n下面是任务书原文，无需重复打开任务书或检查其他任务。\n' + taskBody
-  let prompt = instruction + advice + body
-  if (j.provider === 'agy' && advice && prompt.length > (process.platform === 'win32' ? 12000 : 30000)) {
-    prompt = instruction + body
-    if (j.context) j.context.omitted = 'prompt-length'
-  }
+  const prompt = instruction + body
+  const byArgument = builtin(j.provider)?.prompt !== undefined
   put(r, j)
   if (j.provider === 'gpt') args.push('-')
-  else if (j.provider === 'agy') {
+  else if (byArgument) {
     if (prompt.length > (process.platform === 'win32' ? 12000 : 30000))
       throw Error('任务书太长，请拆分或精简')
     args.push(prompt)
@@ -438,7 +383,7 @@ async function attempt(r: Repo, c: Config, j: Job, launcher: Launcher, advice: s
       const ch = spawn(exe, args, {
         cwd: r.root,
         windowsHide: true,
-        stdio: [j.provider !== 'agy' ? 'pipe' : 'ignore', output, fd],
+        stdio: [byArgument ? 'ignore' : 'pipe', output, fd],
         detached: process.platform !== 'win32',
       })
       const deadline = Date.now() + c.defaults.timeoutMinutes * 60000
@@ -480,14 +425,18 @@ async function attempt(r: Repo, c: Config, j: Job, launcher: Launcher, advice: s
     if (fs.existsSync(cancelFile(r, j.id))) throw Error('任务已取消')
     if (cancelled) throw Error('任务超时，请检查现场')
     const result = fs.existsSync(candidate) ? text(candidate).trim() : ''
+    const diagnostic = j.provider === 'agy' || code !== 0 || !result ? text(log).slice(-8000) : ''
+    const denied =
+      j.provider === 'agy' &&
+      /permission.*headless mode|headless mode.*(?:auto-denied|denied)|soft-denied/i.test(diagnostic)
+    if (denied) j.warning = 'agy 有工具权限被拒，核对报告中的实际检查和未验证项。' + log
     if (code === 0 && result) {
       save(report(r, j.id), result + '\n')
       if (/^\s*(?:\*\*)?\[(?:BLOCKED|FAILED)\]/i.test(result))
         throw Error('执行受阻或检查失败，请查看 ' + report(r, j.id))
       return 'ok'
     }
-    const diagnostic = text(log).slice(-8000)
-    if (j.provider === 'agy' && /permission.*headless mode|headless mode.*auto-denied/i.test(diagnostic))
+    if (denied)
       throw Error(
         'agy 非交互模式拒绝了工具权限。当前模式 ' +
           (j.agyMode ?? 'inherit') +
@@ -509,27 +458,7 @@ export async function worker(r: Repo, id: string, launcher: Launcher = executabl
   if (j.pid !== process.pid || j.status !== 'running' || process.env.AGENT_WORKFLOW_WORKER !== id)
     throw Error('任务身份不符')
   try {
-    const c = config(j.binding?.owner ?? r.root)
-    const focus =
-      j.binding?.query ??
-      text(file(r.root, j.task))
-        .split(/\r?\n/)
-        .filter((s) => s.trim() && !/^#/.test(s))
-        .slice(0, 3)
-        .join(' ')
-    const lookupResult = await lookup(
-      j.binding?.owner ?? r.root,
-      c,
-      {
-        task: focus,
-        phase: j.binding?.phase ?? j.role,
-        operation: j.role,
-        sessionId: j.id,
-        contextMode: 'snapshot',
-      },
-      j.binding?.change,
-    )
-    j.context = lookupResult.info
+    const c = config(r.root)
     let retries = 0
     const initial = snapshot(r)
     if (j.parent) {
@@ -537,7 +466,7 @@ export async function worker(r: Repo, id: string, launcher: Launcher = executabl
       if (parent.status !== 'review' || parent.snapshot !== initial) throw Error('复查对象已改变')
     }
     while (true) {
-      if (baseline(r, j.task, j.binding?.body) !== j.baseline) throw Error('任务书、分支或基线已变化，请复核')
+      if (baseline(r, j.task) !== j.baseline) throw Error('任务书、分支或基线已变化，请复核')
       if (fs.existsSync(cancelFile(r, id))) throw Error('任务已取消')
       if (j.attempts && snapshot(r) !== initial) throw Error('工作区已变化，停止重派')
       if (
@@ -546,12 +475,9 @@ export async function worker(r: Repo, id: string, launcher: Launcher = executabl
         hash(json(checkTask(r, c, text(file(r.root, j.task)), true))) !== j.references
       )
         throw Error('任务引用已变化')
-      if (j.phase !== undefined && comet(r, c, !j.readOnly) !== j.phase) throw Error('Comet 状态已变化')
-      const result = await attempt(r, c, j, launcher, lookupResult.advice)
+      const result = await attempt(r, c, j, launcher)
       if (result === 'ok') {
-        if (j.phase !== undefined && comet(r, c, !j.readOnly) !== j.phase)
-          throw Error('执行期间 Comet 状态已变化，需人工复查')
-        if (j.baseline !== baseline(r, j.task, j.binding?.body))
+        if (j.baseline !== baseline(r, j.task))
           throw Error('任务书、分支或 HEAD 已变更，请人工核对')
         j.snapshot = snapshot(r)
         if (j.readOnly && j.snapshot !== initial) throw Error('只读期间工作区出现修改，请人工核对')
@@ -614,13 +540,14 @@ export async function inspectJob(r: Repo, id: string, silent = false) {
   }
   if (!['review', 'done', 'accepted', 'rejected'].includes(j.status))
     throw Error(j.error || '后台进程已中断，请核对工作区后重新派发')
+  if (j.warning) console.warn(j.warning)
   if (!silent) console.log(report(r, id) + '\n' + text(report(r, id)))
   return j
 }
 
 export function assertCurrent(r: Repo, j: Job) {
   if (j.root !== r.root) throw Error('请在原任务 worktree 中执行')
-  if (!j.revision || baseline(r, j.task, j.binding?.body) !== j.revision || snapshot(r) !== j.snapshot)
+  if (!j.revision || baseline(r, j.task) !== j.revision || snapshot(r) !== j.snapshot)
     throw Error('现场、任务书或分支变化，请重新核对后退回或关闭任务')
 }
 export function transition(r: Repo, c: Config, action: string, id: string, args: string[]) {
@@ -628,7 +555,7 @@ export function transition(r: Repo, c: Config, action: string, id: string, args:
   const p = c.preferences
   const worker = !!process.env.AGENT_WORKFLOW_WORKER
   if (worker) throw Error('执行者不能改变任务状态')
-  if (read().binding && action !== 'cancel') throw Error('正式任务请通过 flow resume 或 flow retry 操作')
+  if (read().binding) throw Error('请用创建这条记录的旧版本处理该任务')
   if (action === 'retry') {
     const j = read()
     if (j.root !== r.root || active(j) || !['failed', 'cancelled', 'rejected', 'running'].includes(j.status))
@@ -675,11 +602,6 @@ export function transition(r: Repo, c: Config, action: string, id: string, args:
         assertCurrent(r, parent)
       }
       const proof = args.join(' ').trim()
-      if (
-        j.phase &&
-        comet(r, c).split('/').slice(0, 2).join('/') !== j.phase.split('/').slice(0, 2).join('/')
-      )
-        throw Error('当前 Comet 需求已变化')
       if (p.strictEvidence || j.parent) {
         const items = proof.split(/[\n;；]/).map((x) => x.trim())
         if (
@@ -706,11 +628,6 @@ export function transition(r: Repo, c: Config, action: string, id: string, args:
       if (j.status !== 'done' || j.parent || j.readOnly || args.join(' ') !== '--confirm')
         throw Error('需要主会话复查通过并得到用户确认，再使用 --confirm')
       assertCurrent(r, j)
-      if (
-        j.phase &&
-        comet(r, c).split('/').slice(0, 2).join('/') !== j.phase.split('/').slice(0, 2).join('/')
-      )
-        throw Error('当前 Comet 需求已变化')
       const verified = jobs(r).filter(
         (x) => x.parent === j.id && x.readOnly && x.status === 'done' && x.snapshot === j.snapshot,
       )
@@ -729,4 +646,54 @@ export function transition(r: Repo, c: Config, action: string, id: string, args:
     put(r, j)
     console.log(id, j.status, '不会自动归档、合并或推送')
   })
+}
+
+export function overview(r: Repo, asJson: boolean, args: string[] = []) {
+  const onlyActive = args.includes('--active')
+  const i = args.indexOf('--recent')
+  const n = i >= 0 ? Number(args[i + 1]) : 0
+  if (i >= 0 && (!Number.isSafeInteger(n) || n < 1)) throw Error('请指定 --recent 正整数')
+  let all = asJson || onlyActive || n ? jobs(r) : []
+  if (onlyActive)
+    all = all.filter((j) => !['accepted', 'superseded', 'closed'].includes(j.status) &&
+      !(j.status === 'done' && (j.readOnly || j.binding)))
+  if (n) all = all.slice(-n).reverse()
+  if (!asJson && (onlyActive || n)) {
+    for (const j of all)
+      console.log(
+        j.id,
+        j.role,
+        j.status === 'running' && !active(j) ? 'interrupted' : j.status,
+        j.root,
+        report(r, j.id),
+      )
+    if (!all.length) console.log('没有匹配的任务')
+  }
+  if (asJson)
+    console.log(
+      json({
+        root: r.root,
+        total: all.length,
+        redispatches: all.filter((j) => j.previous).length,
+        jobs: all.map((j) => {
+          const last = Math.max(
+            ...[
+              record(r, j.id),
+              report(r, j.id),
+              path.join(r.state, 'runs', j.id + '.' + j.attempts + '.log'),
+            ].map((f) => fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs ?? 0),
+          )
+          return {
+            ...j,
+            binding: j.binding?.change,
+            status: j.status === 'running' && !active(j) ? 'interrupted' : j.status,
+            report: report(r, j.id),
+            elapsedSeconds: Math.round(
+              ((Date.parse(j.end ?? '') || Date.now()) - Date.parse(j.start)) / 1000,
+            ),
+            lastActivity: new Date(last).toISOString(),
+          }
+        }),
+      }),
+    )
 }

@@ -1,11 +1,9 @@
 #!/usr/bin/env node
-import { backlog, checkTask, comet, practice } from './policy.js'
-import { transition } from './dispatch.js'
-import { guide, cometVersion, cometBin } from './comet.js'
-import { flow, overview } from './flow.js'
-import { info, toolsCommand, completeLight } from './experience.js'
+import { backlog, checkTask, practice } from './policy.js'
+import { transition, overview } from './dispatch.js'
+import { guide, cometVersion, cometBin, official } from './comet.js'
 import { settings } from './settings.js'
-import { adapter } from './providers.js'
+import { adapter, builtin } from './providers.js'
 import { setup } from './setup.js'
 import * as fs from 'node:fs'
 import { spawnSync } from 'node:child_process'
@@ -22,13 +20,15 @@ async function main() {
     )
   if (!action || ['help', '-h', '--help'].includes(action)) {
     console.log(
-      'guide [主题] | context <任务> [--path 相对路径] [--phase 阶段] [--json] | memory / knowledge <官方子命令> | comet <官方命令及参数>\n' +
-        'agent-workflow init [--preset multi-role] [--config <JSON>] [--full] [--git-hooks] [--codex-hooks] [--comet] | update | uninstall | doctor\n' +
-        'flow start <name> <plan> [--task 原始请求] [--build-model ID] [--review-model ID] | status <name> | decide <name> <choice> <reference> <summary> [--local-git] [--once] [--accept-on-pass 用户授权摘要] | resume <name> | retry <name> <ID> <reason> | revise <name> <plan> | diagnose <name> | repair <name> --confirm | cancel <name> <reason> --confirm\nconfig show [--json] | set <键> <值> | unset <键> | role <名> <职责> [--readonly] | executor <JSON>\ntemplate TASK|HANDOFF|GUIDE | worktree <新分支> <路径> [起点] | status [--active] [--recent N] [--json] | run <角色> <任务书> [--readonly] [--provider gpt|agy|generic] [--model ID] [--for <实现编号>] [--dry-run]\n' +
-        'wait <ID> | done <ID> [证据] | accept <ID> --confirm | reject/close <ID> <原因> | cancel <ID> --confirm | retry <ID>\nbacklog list/add/close | reflect | correct | no-prose | comet | notes [模块|--changed] | validate guide|handoff [文件] | check-task <任务书> | check <Git 钩子名>',
+      'guide [主题] | memory / knowledge <官方子命令> | comet <官方命令及参数>\n' +
+        'agent-workflow init [--preset multi-role] [--config <JSON>] [--full] [--git-hooks] [--codex-hooks] [--comet [-- <comet init 参数>]] | update | uninstall | doctor\n' +
+        'config show [--json] [--models [ID]] | set <键> <值> | unset <键> | role <名> <职责> [--readonly] | executor [名称] <JSON>\ntemplate TASK|HANDOFF|GUIDE | worktree <新分支> <路径> [起点] | status [--active] [--recent N] [--json] | run <角色> <任务书> [--readonly] [--provider ID] [--model ID] [--for <实现编号>] [--dry-run]\n' +
+        'wait <ID> | done <ID> [证据] | accept <ID> --confirm | reject/close <ID> <原因> | cancel <ID> --confirm | retry <ID>\nbacklog list/add/close | reflect | correct | no-prose | notes [模块|--changed] | validate guide|handoff [文件] | check-task <任务书> | check <Git 钩子名>',
     )
     return
   }
+  if (action === 'comet') return official(args)
+  if (action === 'memory' || action === 'knowledge') return official([action, ...args])
   if (action === 'guide') return guide(args)
   if (action === 'hook') {
     const event = JSON.parse(fs.readFileSync(0, 'utf8').replace(/^\uFEFF/, ''))
@@ -41,10 +41,15 @@ async function main() {
     return
   }
   const r = repo()
-  if (['init', 'update', 'uninstall'].includes(action))
-    return install(r, action, args, action === 'init' ? await setup(r, args) : undefined)
-  if (['memory', 'knowledge', 'context'].includes(action) || (action === 'comet' && args.length))
-    return toolsCommand(r, action, args)
+  if (['init', 'update', 'uninstall'].includes(action)) {
+    const split = args.indexOf('--')
+    const initComet = action === 'init' && args.includes('--comet')
+    const cometArgs = initComet && split >= 0 ? args.splice(split).slice(1) : []
+    if (initComet) args.splice(args.indexOf('--comet'), 1)
+    install(r, action, args, action === 'init' ? await setup(r, args) : undefined)
+    if (initComet) return official(['init', ...cometArgs])
+    return
+  }
   if (action === 'config') return settings(r, args)
   if (action === '_worker') return worker(r, args[0])
   if (action === 'template') {
@@ -67,7 +72,6 @@ async function main() {
       throw Error('请指定模板名称')
     return console.log(text(asset(r.root, 'templates/' + key + '.md')))
   }
-  if (action === 'flow') return flow(r, config(r.root), args)
   if (action === 'status') {
     if (!args.some((v) => ['--json', '--active', '--recent'].includes(v))) status(r, config(r.root))
     return overview(r, args.includes('--json'), args)
@@ -75,16 +79,13 @@ async function main() {
   if (action === 'wait') return inspectJob(r, args[0])
   const c = config(r.root)
   if (['done', 'accept', 'reject', 'retry', 'close', 'cancel'].includes(action)) {
-    const result = transition(r, c, action, args[0], args.slice(1))
-    if (action === 'done' || action === 'accept') await completeLight(r, c, action, args[0])
-    return result
+    return transition(r, c, action, args[0], args.slice(1))
   }
   if (['reflect', 'correct', 'no-prose'].includes(action)) return practice(r, action)
   if (action === 'backlog') return backlog(r, args)
-  if (action === 'comet') return console.log(comet(r, c) || '未绑定或未开启 Comet')
   switch (action) {
     case 'doctor': {
-      console.log('Comet 联动', info(r, c), 'agy 写入模式', c.providers.agy.mode)
+      console.log('agy 写入模式', c.providers.agy.mode)
       console.log(
         'Git:',
         r.root,
@@ -101,11 +102,29 @@ async function main() {
         c.defaults.fallback,
         ...Object.values(c.roles).flatMap((x) => [x.primary, x.fallback]),
       ])
-      for (const p of ['gpt', 'agy'] as const) {
-        if (!enabled.has(p)) continue
+      for (const p of enabled) {
+        if (!p) continue
+        if (p === 'auto') {
+          console.log('未检测到外部执行器，主会话可直接处理任务')
+          continue
+        }
         let cmd: string[]
         try {
-          cmd = executable(p)
+          cmd = executable(p, r.state)
+          if (!builtin(p)) {
+            const spec = adapter(r.state, p)
+            console.log(p, spec.executable)
+            if (
+              !spec.readOnlyArgs &&
+              Object.entries(c.roles).some(
+                ([name, x]) =>
+                  (x.primary ?? c.defaults.primary) === p &&
+                  (x.readOnly || ['review', 'final'].includes(name)),
+              )
+            )
+              issues.push(p + ' 缺少 readOnlyArgs')
+            continue
+          }
         } catch (e) {
           issues.push((e as Error).message)
           continue
@@ -163,16 +182,7 @@ async function main() {
               (!g.matcher || new RegExp(g.matcher).test(tool)),
           )
         )
-          issues.push('请执行 update 以注册工具 ' + tool)
-      }
-      if (enabled.has('generic')) {
-        const v = adapter(r.state)
-        console.log('generic', v.executable)
-        if (
-          !v.readOnlyArgs &&
-          Object.values(c.roles).some((x) => (x.primary ?? c.defaults.primary) === 'generic' && x.readOnly)
-        )
-          issues.push('generic 缺少 readOnlyArgs')
+          issues.push('请执行 update --codex-hooks 以注册工具 ' + tool)
       }
       console.log('Comet Native ' + cometVersion, cometBin)
       for (const [stage, commands] of Object.entries(c.checks)) {
@@ -187,7 +197,6 @@ async function main() {
             issues.push(stage + ' 找不到命令 ' + exe)
         }
       }
-      if (c.preferences.comet) console.log('Comet', comet(r, c) || '未绑定')
       for (const issue of issues) console.warn(issue)
       if (issues.length) process.exitCode = 1
       return

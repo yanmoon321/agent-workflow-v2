@@ -1,16 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { detected } from './providers.js'
-import {
-  file,
-  meta,
-  parse,
-  templates,
-  validateConfig,
-  type Config,
-  type Repo,
-  type Provider,
-} from './core.js'
+import { detected, providerNames } from './providers.js'
+import { file, meta, parse, templates, validateConfig, type Config, type Repo } from './core.js'
 
 export async function setup(r: Repo, args: string[]) {
   const existing = file(r.root, meta + '/config.json')
@@ -29,7 +20,6 @@ export async function setup(r: Repo, args: string[]) {
     c.roles.architect = { description: '设计边界与技术方案', readOnly: true }
     c.roles['spec-review'] = { description: '复核需求、计划和验收条件', readOnly: true }
   }
-  const p = c.preferences
   if (index >= 0) {
     if (!input) throw Error('请单独指定 --config <配置文件>')
     const preset = parse(input)
@@ -37,7 +27,8 @@ export async function setup(r: Repo, args: string[]) {
     for (const key of ['defaults', 'documents', 'guards', 'checks', 'preferences'] as const)
       Object.assign(c[key], preset[key])
     for (const [name, v] of Object.entries(preset.providers ?? {})) {
-      if (name !== 'gpt' && name !== 'agy' && name !== 'generic') throw Error('未知通道')
+      if (!providerNames(r.state).includes(name)) throw Error('未知通道 ' + name)
+      c.providers[name] ??= { model: '', effort: '' }
       Object.assign(c.providers[name], v)
     }
     for (const [role, v] of Object.entries(preset.roles ?? {})) {
@@ -45,7 +36,5 @@ export async function setup(r: Repo, args: string[]) {
       c.roles[role] = { ...(Object.hasOwn(c.roles, role) ? c.roles[role] : {}), ...v }
     }
   }
-  if (args.includes('--comet')) p.comet = true
-  if (p.comet && !args.includes('--comet')) args.push('--comet')
   return validateConfig(r.root, c)
 }

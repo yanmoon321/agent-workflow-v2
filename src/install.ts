@@ -1,5 +1,3 @@
-import { projectTemplate } from './comet.js'
-import { detected } from './providers.js'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -31,18 +29,21 @@ const group = (key: string, matcher = oldMatcher) => ({
 })
 const begin = '<!-- agent-workflow:start -->',
   end = '<!-- agent-workflow:end -->'
-const block =
+const previousBlock =
   begin +
   '\n阅读 .agent-workflow/WORKFLOW.md。接手任务先运行 agent-workflow status --active --json。用户询问或调整角色、模型时主动运行 agent-workflow config show --json。\n' +
   end
-const priorBlock = block.replace('status --active --json。', 'status。')
+const block = previousBlock.replace(
+  '用户询问或调整角色、模型时主动运行 agent-workflow config show --json。',
+  '派发沿用本机 CLI 默认值。用户问分工时查 agent-workflow config show --json，问模型时按 WORKFLOW.md 加 --models。执行者只做任务书指定的工作。',
+)
+const priorBlock = previousBlock.replace('status --active --json。', 'status。')
 const manifest = meta + '/install.json'
 type Plan = {
   version: number
   assets: Record<string, string>
   hooks: string[]
   git: boolean
-  comet: boolean
   agents: boolean
   createdAgents: boolean
   createdHooks: boolean
@@ -94,7 +95,7 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
   const exists = fs.existsSync(m),
     remove = action === 'uninstall'
   if (!exists && action !== 'init') throw Error('未初始化，请先运行 agent-workflow init')
-  if (args.some((x) => !['--git-hooks', '--comet', '--full', '--codex-hooks'].includes(x)))
+  if (args.some((x) => !['--git-hooks', '--full', '--codex-hooks'].includes(x)))
     throw Error('未知安装选项')
   const plan: Plan = exists
     ? parse(m)
@@ -103,7 +104,6 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
         assets: {},
         hooks: [],
         git: false,
-        comet: false,
         agents: false,
         createdAgents: !fs.existsSync(agents),
         createdHooks: !fs.existsSync(hooks),
@@ -112,16 +112,12 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
     throw Error('缺少配置，请先使用 init 选择策略')
   const cfg = remove ? undefined : (initial ?? config(r.root))
   const matcher = cfg ? toolMatcher(cfg.preferences.confirmTools) : plan.matcher
-  const current = fs.existsSync(hooks) ? parse(hooks) : {}
+  plan.codex ||= args.includes('--codex-hooks') || !!plan.hooks.length
+  const current = plan.codex && fs.existsSync(hooks) ? parse(hooks) : {}
   if (!current || typeof current !== 'object' || Array.isArray(current)) throw Error('hooks.json 格式错误')
   current.hooks ??= {}
   if (typeof current.hooks !== 'object' || Array.isArray(current.hooks)) throw Error('hooks 字段应为对象')
   const original = json(current)
-  plan.codex ||=
-    args.includes('--codex-hooks') ||
-    !!plan.hooks.length ||
-    fs.existsSync(hooks) ||
-    detected(r.state).includes('gpt')
   plan.full ||= args.includes('--full') || Object.keys(plan.assets).some((n) => n.includes('/templates/'))
   for (const event of plan.codex ? events : []) {
     const arr = current.hooks[event] ?? []
@@ -150,17 +146,16 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
     throw Error('请先检查 AGENTS.md 中未闭合的标记')
   if (!remove && !previous.includes(begin)) plan.createdAgents = !fs.existsSync(agents)
   if (!remove) {
-    plan.comet ||= args.includes('--comet')
     plan.git ||= args.includes('--git-hooks')
   }
-  const entries = { ...assets, ...(plan.comet ? { '.comet/config.yaml': 'comet.yaml' } : {}) }
+  const entries = assets
   for (const name of Object.keys(entries)) file(r.root, name)
   for (const [name, src] of Object.entries(entries)) {
-    if (!remove && !plan.full && !['config.json', 'WORKFLOW.md', 'comet.yaml'].includes(src)) continue
+    if (!remove && !plan.full && !['config.json', 'WORKFLOW.md'].includes(src)) continue
     if (cfg && src.startsWith('roles/') && !Object.hasOwn(cfg.roles, path.basename(src, '.md'))) continue
     const dst = file(r.root, name)
     if (fs.existsSync(dst)) {
-      if (!remove && (name === meta + '/config.json' || src === 'comet.yaml')) continue
+      if (!remove && name === meta + '/config.json') continue
       const normalized = text(dst).replace(/\r\n/g, '\n')
       if (hash(normalized) !== plan.assets[name]) {
         console.warn('保留现有文件 ' + name)
@@ -174,14 +169,14 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
     const content =
       name === meta + '/config.json' && initial
         ? json(initial) + '\n'
-        : src === 'comet.yaml'
-          ? projectTemplate()
-          : text(path.join(templates, src)).replace(/\r\n/g, '\n')
+        : text(path.join(templates, src)).replace(/\r\n/g, '\n')
     if (!fs.existsSync(dst) || hash(content) !== plan.assets[name]) save(dst, content)
     if (name !== meta + '/config.json') plan.assets[name] = hash(content)
   }
   const exact = plan.agents
-    ? [block, priorBlock].flatMap((s) => [s, s.replace(/\n/g, '\r\n')]).find((s) => previous.includes(s))
+    ? [block, previousBlock, priorBlock, block.replace('status --active --json。', 'status。')]
+        .flatMap((s) => [s, s.replace(/\n/g, '\r\n')])
+        .find((s) => previous.includes(s))
     : undefined
   if (remove) {
     if (exact) {
@@ -190,7 +185,7 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
       if (!rest.trim() && plan.createdAgents) fs.unlinkSync(agents)
       else if (rest !== previous && !rest.includes(begin)) save(agents, rest)
     }
-  } else if (exact && exact.replace(/\r\n/g, '\n') === priorBlock) {
+  } else if (exact && exact.replace(/\r\n/g, '\n') !== block) {
     save(agents, previous.replace(exact, exact.includes('\r\n') ? block.replace(/\n/g, '\r\n') : block))
   } else if (!previous.includes(begin)) {
     save(agents, previous + (previous ? '\n\n' : '') + block + (previous ? '' : '\n'))
@@ -205,11 +200,6 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
     )
       fs.unlinkSync(hooks)
     else save(hooks, json(current))
-  }
-  if (!remove && cfg && !initial && args.includes('--comet') && !cfg.preferences.comet) {
-    const team = parse(file(r.root, meta + '/config.json'))
-    team.preferences.comet = true
-    save(file(r.root, meta + '/config.json'), json(team))
   }
   if (plan.git) {
     if (
