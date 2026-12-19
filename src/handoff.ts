@@ -1,9 +1,9 @@
 import { workerId } from './actor.js'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { parse } from 'yaml'
+import { artifactRoot } from './comet.js'
 import { template } from './docs.js'
-import { file, git, hash, text, type Repo } from './workspace.js'
+import { file, git, hash, type Repo } from './workspace.js'
 import { type Config } from './schema.js'
 
 export const handoffReminder = (r: Repo) => path.join(r.state, 'handoff', hash(r.root))
@@ -13,11 +13,7 @@ function directory(r: Repo, c: Config) {
     file(r.root, c.documents.handoffDir)
     return c.documents.handoffDir.replaceAll('\\', '/').replace(/\/+$/, '')
   }
-  const name = file(r.root, '.comet/config.yaml')
-  const root = fs.existsSync(name) ? (parse(text(name))?.native?.artifact_root ?? 'docs') : 'docs'
-  if (typeof root !== 'string' || !root.trim() || path.isAbsolute(root) || root.split(/[\\/]/).includes('..'))
-    throw Error('Comet 文档根目录须位于当前项目中')
-  const dir = path.posix.join(root.replaceAll('\\', '/'), 'handoff')
+  const dir = path.posix.join(artifactRoot(r), 'handoff')
   file(r.root, dir)
   return dir
 }

@@ -286,7 +286,7 @@ test('按原文更新 2.0 的接手命令，保留用户改写的指引', (t) =>
   write('AGENTS.md', 'custom')
   install(r, 'init', [])
   const before = text(f('AGENTS.md'))
-  const legacy = before.replace('status --active --json。', 'status。').replace(/\n/g, '\r\n')
+  const legacy = before.replace('status --pending --json。', 'status。').replace(/\n/g, '\r\n')
   assert.notEqual(legacy.replace(/\r\n/g, '\n'), before)
   write('AGENTS.md', legacy)
   install(r, 'update', [])

@@ -52,6 +52,7 @@ documents:
   guide: docs/GUIDE.md
   noteBudgetKiB: 20
 
+# maxCriteria 与 maxFiles 是复评阈值，不限制最终交付数量。
 # 任务书默认达到 8 个验收编号或 10 个范围条目只提醒。显式数值要求说明，null 关闭。直做复评仍按阈值执行。
 guards:
   # maxCriteria: 8

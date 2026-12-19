@@ -60,7 +60,7 @@ export function hook(r: Repo, c: Config, i: Input) {
         '，内置子代理偏好 ' +
         (c.preferences.nativeModel || '沿用宿主') +
         '。' +
-        '询问分工时查 agent-workflow config show --json，查询模型时按需加 --models。按项目 AGENTS.md 协作，接手时核对当前分支、agent-workflow status --active --json。' +
+        '询问分工时查 agent-workflow config show --json，查询模型时按需加 --models。按项目 AGENTS.md 协作，接手时核对当前分支、agent-workflow status --pending --json。' +
         handoffHint(r, c) +
         '以本轮用户要求为准。',
     )

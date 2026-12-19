@@ -7,7 +7,7 @@ const begin = '<!-- agent-workflow:start -->',
 const block = [
   begin,
   '执行者只处理收到的任务书。主会话先读 .agent-workflow/WORKFLOW.md，按用户要求和角色分工推进。Comet 遵循官方技能。',
-  '没有启动提示时，首次获准开发运行 agent-workflow ensure --host <当前平台> --json。只读接手仅查 agent-workflow status --active --json。',
+  '没有启动提示时，首次获准开发运行 agent-workflow ensure --host <当前平台> --json。只读接手仅查 agent-workflow status --pending --json。',
   '只读直接做，小改先 assess，扩围先复评。大任务按任务书派发。原生结果由宿主收取，仅外部任务复验后用 done。',
   end,
 ].join('\n')
@@ -16,7 +16,8 @@ const block = [
 // Freeze legacy output independently of the current session rule. Never replace a user's edited block.
 const generated = new Set([
   hash(block),
-  hash(block.replace('status --active --json。', 'status。')),
+  hash(block.replace('status --pending --json。', 'status --active --json。')),
+  hash(block.replace('status --pending --json。', 'status。')),
   '29f3879a05c725e7afca7dcb982f8c1b0a2cd1112b834ce6c34e8217e29f22d0', // 2.4.4 native
   '49a980814d3ca47bcb374b4c4ba50c9f09ca410c582b0762df358f76cd322269', // 2.4.4
   'f262faeac7393870c46c7701f09cab99a0e66decce120b5d2749fe175076adcd', // 2.4.3

@@ -10,7 +10,11 @@ const foundation = new Set(['actor', 'workspace', 'providers', 'host-context', '
 const hooks = new Set(['session', 'native', 'write-intent', 'authority', 'document-session', 'approval'])
 const external = new Set(['dispatch', 'invocation', 'execution', 'lifecycle', 'monitor', 'attempt'])
 const configuration = new Set(['yaml-config', 'config', 'config-view', 'settings', 'setup'])
+const projectDocs = new Set(['knowledge', 'history', 'module-index', 'index-sync'])
 const allowed = (from, to) => {
+  // No knowledge lookup in startup, dispatch or hooks. The CLI loads one command boundary on demand.
+  if (projectDocs.has(to) && !projectDocs.has(from) && !(from === 'cli' && to === 'knowledge')) return false
+  if (projectDocs.has(from) && (external.has(to) || hooks.has(to) || configuration.has(to))) return false
   if (to === 'cli') return false
   if (foundation.has(from)) return foundation.has(to)
   if (leaf.has(from)) return to === 'schema' || to === 'jobs'
@@ -141,7 +145,9 @@ test('生产源码依赖无环，领域规则、存储和执行边界单向', ()
 test('架构检查会拒绝静态和动态回边、跨层转发、环境变量旁路与纯规则 I/O', () => {
   const { issues } = graphOf(
     new Map([
-      ['session', "import type { Job } from './dispatch.js'"],
+      ['session', "import type { Job } from './dispatch.js'; import('./knowledge.js')"],
+      ['knowledge', "import './monitor.js'"],
+      ['monitor', ''],
       ['dispatch', "export { f } from './session.js'"],
       ['jobs', "import('./session.js'); process.env['AGENT_WORKFLOW_WORKER']"],
       ['roles', "import fs from 'node:fs'"],
@@ -151,6 +157,8 @@ test('架构检查会拒绝静态和动态回边、跨层转发、环境变量�
   for (const problem of [
     'dispatch -> session',
     'session -> dispatch',
+    'session -> knowledge',
+    'knowledge -> monitor',
     'jobs -> session',
     'jobs bypasses worker identity',
     'roles depends on node:fs',

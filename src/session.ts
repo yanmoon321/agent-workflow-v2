@@ -32,7 +32,7 @@ export function briefing(r: Repo, c: Config) {
     '可用外部 CLI ' + (available.join(', ') || '未发现') + '。build 执行平台 ' + route + '。',
     ...(process.platform === 'win32' ? ['Windows 命令可用 agent-workflow.cmd。'] : []),
     current.length
-      ? '先查 agent-workflow status --active --json，避免重复派发。最近未结任务 ' + pending.join('，')
+      ? '先查 agent-workflow status --pending --json，避免重复派发。最近未结任务 ' + pending.join('，')
       : '',
   ]
     .filter(Boolean)
@@ -123,7 +123,7 @@ export function hostHook(r: Repo, c: Config | undefined, h: Host, i: any, legacy
     if (
       shell &&
       worker &&
-      /(?:^|[;&|\r\n])\s*(?:&\s*)?(?:["']?[^\s"']*[\\/])?["']?agent-workflow(?:\.cmd|\.ps1)?["']?\s+(?:run|retry|assess|record|notes\s+--(?:set|connect))\b/i.test(
+      /(?:^|[;&|\r\n])\s*(?:&\s*)?(?:["']?[^\s"']*[\\/])?["']?agent-workflow(?:\.cmd|\.ps1)?["']?\s+(?:run|retry|assess|record|history\s+add|index\s+(?:set|sync|retire|connect-comet)|notes\s+(?:set|--set|--connect))\b/i.test(
         shellCommand(toolArguments(i)),
       )
     )

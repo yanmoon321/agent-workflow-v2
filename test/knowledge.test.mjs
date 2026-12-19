@@ -1,14 +1,10 @@
-import { data, templateYaml } from '../dist/yaml-config.js'
+import { fixture, base } from './knowledge-fixture.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import path from 'node:path'
-import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { parse } from 'yaml'
-import { tempProject } from './fixture.mjs'
-import { repo, git, save, cli, text, json } from '../dist/workspace.js'
-import { config } from '../dist/config.js'
+import { save, json } from '../dist/workspace.js'
 import { install } from '../dist/install.js'
 import { recordWork, setNote, recall, connectNotes } from '../dist/knowledge.js'
 import { snapshot } from '../dist/runtime.js'
@@ -21,46 +17,6 @@ const example = [
   '回包乱序通过，弱网未测',
 ]
 const lesson = ['editor', '回包', '只接受最新版本，已用乱序响应验证', 'src/editor.ts']
-const base =
-  'schema: comet.project.v1\ndefault_workflow: native\nnative:\n  artifact_root: docs\nknowledge:\n  provider: local\n'
-function fixture(t, opts = []) {
-  const root = tempProject(t, 'aw local notes ')
-  const f = (p) => path.join(root, p)
-  const write = (p, s) => save(f(p), s)
-  const read = (p) => text(f(p))
-  git(root, 'init', '-q', '-b', 'main')
-  write('src/editor.ts', 'test')
-  git(root, 'add', 'src/editor.ts')
-  git(
-    root,
-    '-c',
-    'user.name=Fixture',
-    '-c',
-    'user.email=f@local.invalid',
-    '-c',
-    'commit.gpgsign=false',
-    'commit',
-    '-qm',
-    'test',
-  )
-  const r = repo(root)
-  install(r, 'init', opts, data(templateYaml()))
-  const c = config(r)
-  const call = (args, env = {}, status = 0, input = '') => {
-    const result = spawnSync(process.execPath, [cli, ...args], {
-      cwd: root,
-      windowsHide: true,
-      encoding: 'utf8',
-      timeout: 30000,
-      env: { ...process.env, ...env },
-      input,
-    })
-    assert.equal(result.status, status, result.stderr + result.stdout)
-    return result
-  }
-  return { r, f, write, read, c, call }
-}
-
 test('普通需求按内容重试幂等，同日同名的不同决策分别保留，手改不被覆盖', (t) => {
   const { r, f, read, write, call } = fixture(t)
   assert.equal(fs.existsSync(f('docs/worklog')), false)
@@ -161,6 +117,8 @@ test('保护外部复验快照，拒绝外部执行者和可识别的原生子�
     'agent-workflow record a b c',
     'agent-workflow.cmd notes --set demo X test',
     'agent-workflow notes --connect',
+    'agent-workflow index sync',
+    'agent-workflow history add a b c',
   ]) {
     const result = hostHook(r, c, 'codex', {
       hook_event_name: 'PreToolUse',
@@ -194,6 +152,7 @@ test('保护外部复验快照，拒绝外部执行者和可识别的原生子�
   assert.throws(() => recordWork(r, example), /待复验/)
   assert.throws(() => setNote(r, c, lesson), /待复验/)
   assert.throws(() => connectNotes(r), /待复验/)
+  assert.match(call(['index', 'set', 'editor', 'src/editor.ts'], {}, 1).stderr, /待复验/)
   assert.equal(fs.existsSync(f('docs/worklog')), false)
 })
 

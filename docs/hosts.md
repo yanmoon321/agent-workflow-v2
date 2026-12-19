@@ -6,7 +6,7 @@
 
 1. 主会话用 `agent-workflow init` 初始化项目。能从会话环境识别唯一平台时，安装该平台的项目级 Hook。主会话也可在初始化时加 `--host agy` 等平台 ID。首次接入后，主会话将实际分工表展示给用户，说明可直接用自然语言调整，无需确认。仅在需要时用 `--comet` 同时启动官方初始化。
 2. 每次新会话，已生效的启动事件向主会话提供派发原则、可用执行平台及本工作树近期未结任务。执行者只收到自己的职责提示。OpenCode 使用请求上下文事件。
-3. 换到没有 Hook 的平台时，由主会话读取仓库的 AGENTS.md，在首次获准开发时主动执行 `agent-workflow ensure --host 平台ID --json`。本次响应含协作指引、接入结果和当前任务。重复执行不会重复安装。仅做只读检查时使用 `agent-workflow status --active --host 平台ID --json`。
+3. 换到没有 Hook 的平台时，由主会话读取仓库的 AGENTS.md，在首次获准开发时主动执行 `agent-workflow ensure --host 平台ID --json`。本次响应含协作指引、接入结果和当前任务。重复执行不会重复安装。仅做只读检查时使用 `agent-workflow status --pending --host 平台ID --json`。
 4. 平台需要项目授权或重启时遵循宿主提示。首次进入不自动读取 AGENTS.md 的宿主，可在其项目指令中引用 AGENTS.md，或让当前 AI 读取该文件。没有加载任何项目入口的应用无法自行执行项目代码。不要根据 PATH 中安装了哪些执行平台推测主会话。
 
 | 平台 ID | 项目入口 | 触发方式 |

@@ -49,15 +49,36 @@ export function guide(args: string[]) {
   process.stdout.write(fs.readFileSync(docs[topic]))
 }
 
+export function projectConfig(r: Repo) {
+  const cfg = file(r.root, '.comet/config.yaml')
+  return fs.existsSync(cfg) ? yaml(text(cfg)) : null
+}
+export function artifactRoot(r: Repo, project = projectConfig(r)) {
+  const root = project?.native?.artifact_root ?? 'docs'
+  if (typeof root !== 'string' || !root.trim() || path.isAbsolute(root) || root.split(/[\\/]/).includes('..'))
+    throw Error('Comet 文档根目录须位于当前项目中')
+  return path.posix.normalize(root.replaceAll('\\', '/')).replace(/\/$/, '')
+}
+export function archives(r: Repo) {
+  const project = projectConfig(r)
+  const root = artifactRoot(r, project)
+  const layout = project?.classic?.artifact_layout
+  const classic =
+    layout === 'docs' ? ['docs/openspec'] : layout === 'legacy' ? ['openspec'] : ['openspec', 'docs/openspec']
+  return [
+    { dir: path.posix.join(root, 'comet/archive'), kind: 'Native', document: 'brief.md' },
+    ...classic.map((p) => ({ dir: p + '/changes/archive', kind: 'Classic', document: 'proposal.md' })),
+  ]
+}
+
 // Only the explicit deep lookup crosses the public Comet CLI boundary.
 export function searchLocal(r: Repo, task: string) {
-  const cfg = file(r.root, '.comet/config.yaml')
-  const project = fs.existsSync(cfg) ? yaml(text(cfg)) : null
+  const project = projectConfig(r)
   if (!project || project.knowledge?.provider !== 'local')
     throw Error('深查需要已配置的本地 Comet。请直接查项目文档。')
   const includes = project.knowledge.local?.include
   if (!Array.isArray(includes) || !includes.length)
-    console.warn('Comet 未追加项目文档，可按授权运行 notes --connect。')
+    console.warn('Comet 未追加项目文档，可按授权运行 index connect-comet。')
   const result = spawnSync(
     process.execPath,
     [cometBin, 'knowledge', 'query', '.', '--task', task, '--json'],
@@ -72,8 +93,8 @@ export function searchLocal(r: Repo, task: string) {
     rows.some((row) => typeof row?.source !== 'string' || typeof row?.content !== 'string')
   )
     throw Error('无法确认本地 Comet 结果，请核对项目文档')
-  if (response.diagnostics?.length || response.result.diagnostics?.length)
-    console.warn('Comet 检索有诊断信息，结果可能不完整。')
+  if (response.diagnostics?.length || response.result.diagnostics?.length || response.result.truncated)
+    console.warn('Comet 检索可能不完整，请用 history 或核对原文。')
   return rows.slice(0, 3) as { source: string; content: string }[]
 }
 

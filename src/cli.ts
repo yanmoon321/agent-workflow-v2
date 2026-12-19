@@ -19,7 +19,7 @@ import { type Stage } from './schema.js'
 import { hostArg } from './host-context.js'
 import { hostStatus } from './hosts.js'
 import { briefing, hostHook } from './session.js'
-import { backlog, template, handoffPrompt, validate } from './docs.js'
+import { backlog, templateNames, template, handoffPrompt, validate } from './docs.js'
 import { install, ensureHost } from './install.js'
 import { check, worktree } from './git-workflow.js'
 import { run } from './dispatch.js'
@@ -34,16 +34,18 @@ async function main() {
     )
   if (!action || ['help', '-h', '--help'].includes(action)) {
     console.log(
-      'guide [主题] | memory / knowledge <官方子命令> | comet <官方命令及参数>\n' +
+      'comet-guide [主题] | memory / knowledge <官方子命令> | comet <官方命令及参数>\n' +
         'agent-workflow init [--host ID] [--preset multi-role] [--config <YAML|JSON>] [--full] [--git-hooks] [--codex-hooks] [--comet [-- <comet init 参数>]] | update | uninstall | doctor | ensure [--host ID] [--json]\n' +
-        'config show [--host ID] [--json] [--models [ID]] | set <键> <值> | unset <键> | role <名> <职责> [--readonly] | platform [名称] <JSON>\nhandoff [极短主题] | template TASK|HANDOFF|GUIDE | worktree <新分支> <路径> [起点] | status [--active] [--host ID] [--recent N] [--json] | run <角色> <任务书> [其他独立任务书...] [--readonly] [--host ID] [--platform ID] [--model ID] [--for <实现编号>] [--wait] [--require-review] [--dry-run]\n' +
-        'wait <ID> | done <ID> [证据] [--json] | reject/close <ID> <原因> | cancel <ID> --confirm | retry <ID>\nbacklog list/add/close | reflect | correct | no-prose | recall [--deep] 路径或关键词 | record 模块主题 改动与原因 验证与缺口 | notes [模块|--changed|--connect|--set 模块 键 经验 [代码路径...]] | validate guide|handoff [文件] | assess <会话编号> direct|extend <目标> <工作> <理由> <文件...> | check-task <任务书> | check-task --parallel --group 路径... --group 路径... | check <Git 钩子名>',
+        'config show [--host ID] [--json] [--models [ID]] | set <键> <值> | unset <键> | role <名> <职责> [--readonly] | platform [名称] <JSON>\nhandoff [极短主题] | template ' +
+        templateNames.join('|') +
+        ' | worktree <新分支> <路径> [起点] | status [--pending] [--host ID] [--recent N] [--json] (pending 含待复验与失败) | run <角色> <任务书> [其他独立任务书...] [--readonly] [--host ID] [--platform ID] [--model ID] [--for <实现编号>] [--wait] [--require-review] [--dry-run]\n' +
+        'wait <ID> | done <ID> [证据] [--json] | reject/close <ID> <原因> | cancel <ID> --confirm | retry <ID>\nbacklog list/add/close | reflect | correct | no-prose (输出模板) | search [--comet] 路径或关键词 | history [主题] [--text] [--page N] | history add 模块主题 改动与原因 验证与缺口\nindex set 模块 [完整代码路径...] [--entry 功能 文件#符号] [--test 测试路径] [--ref 文档] [--drop 功能] | index retire 模块 | index sync | index affected | index connect-comet\nnotes [模块] | notes set 模块 键 经验 [代码路径...] | validate guide|handoff [项目文档] | assess <会话编号> direct|extend <目标> <工作> <理由> <文件...> | check-task <任务书> | check-task --parallel --group 路径... --group 路径... | check <Git 钩子名>',
     )
     return
   }
   if (action === 'comet') return official(args)
   if (action === 'memory' || action === 'knowledge') return official([action, ...args])
-  if (action === 'guide') return guide(args)
+  if (action === 'comet-guide' || action === 'guide') return guide(args)
   if (action === 'hook') {
     const h = hostArg(args, false)
     const event = JSON.parse(
@@ -87,6 +89,7 @@ async function main() {
   if (action === '_worker') return worker(r, args[0])
   if (action === 'template') return console.log(template(r, args[0]))
   if (action === 'ensure' || action === 'status') {
+    if (action === 'status') for (const i of args.keys()) if (args[i] === '--active') args[i] = '--pending'
     const ensure = action === 'ensure'
     const h = hostArg(args)
     r.host = h
@@ -95,7 +98,7 @@ async function main() {
       throw Error('用法 agent-workflow ensure [--host ID] [--json]')
     if (ensure) {
       if (workerId()) throw Error('执行者不管理项目接入')
-      args.push('--active')
+      args.push('--pending')
       extra.instructions = briefing(r, config(r))
     }
     if (h || ensure) {
@@ -109,21 +112,14 @@ async function main() {
         if (ensure) console.log(extra.instructions)
       }
     }
-    if (!args.some((v) => ['--json', '--active', '--recent'].includes(v))) status(r, config(r))
+    if (!args.some((v) => ['--json', '--pending', '--recent'].includes(v))) status(r, config(r))
     return overview(r, args.includes('--json'), args, extra)
   }
   if (action === 'wait') return inspectJob(r, args[0])
   const c = config(r)
-  if (action === 'recall' || action === 'record' || action === 'notes') {
-    const { recall, recordWork, setNote, connectNotes, notes } = await import('./knowledge.js')
-    if (action === 'recall') return recall(r, args)
-    if (action === 'record') return recordWork(r, args)
-    if (args[0] === '--connect') {
-      if (args.length !== 1) throw Error('notes --connect 不接受其他参数')
-      return connectNotes(r)
-    }
-    if (args[0] === '--set') return setNote(r, c, args.slice(1))
-    return notes(r, c, args[0])
+  if (['history', 'search', 'notes', 'index', 'recall', 'record'].includes(action)) {
+    const { projectKnowledge } = await import('./knowledge.js')
+    return projectKnowledge(r, c, action, args)
   }
   if (action === 'handoff') {
     if (args.length) {

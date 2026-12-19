@@ -58,17 +58,17 @@ export function status(r: Repo, c?: Config) {
 }
 
 export function overview(r: Repo, asJson: boolean, args: string[] = [], extra: Record<string, unknown> = {}) {
-  const onlyActive = args.includes('--active')
+  const onlyPending = args.includes('--pending')
   const i = args.indexOf('--recent')
   const n = i >= 0 ? Number(args[i + 1]) : 0
   if (i >= 0 && (!Number.isSafeInteger(n) || n < 1)) throw Error('请指定 --recent 正整数')
-  if (!asJson && !onlyActive && !n) return
+  if (!asJson && !onlyPending && !n) return
   const { history, invalidRecords } = scanJobs(r)
   if (!asJson && invalidRecords.length) console.warn('任务记录损坏', ...invalidRecords)
   let all = history.sort(byStart)
-  if (onlyActive) all = all.filter(pending)
+  if (onlyPending) all = all.filter(pending)
   if (n) all = all.slice(-n).reverse()
-  if (!asJson && (onlyActive || n)) {
+  if (!asJson && (onlyPending || n)) {
     for (const j of all) console.log(j.id, j.role, displayedStatus(j), j.root, report(r, j.id))
     if (!all.length) console.log('没有匹配的任务')
   }
