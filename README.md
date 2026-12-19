@@ -10,7 +10,7 @@
 例如，编辑器连续保存时偶尔丢失最后一次修改。你可以让 Claude Code 复现并修复问题，由 Codex 独立审查。即使更换会话，也可以根据执行报告和交接记录继续验证尚未覆盖的弱网场景。
 
 [![Windows 和 Linux 测试](https://github.com/yanmoon321/agent-workflow-v2/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yanmoon321/agent-workflow-v2/actions/workflows/ci.yml)
-[快速开始](#快速开始) · [日常用法](#日常用法) · [下载 v2.4.4](https://github.com/yanmoon321/agent-workflow-v2/releases/tag/v2.4.4) · [升级指南](docs/upgrade.md)
+[快速开始](#快速开始) · [日常用法](#日常用法) · [下载 v2.4.5](https://github.com/yanmoon321/agent-workflow-v2/releases/tag/v2.4.5) · [升级指南](docs/upgrade.md)
 
 ## 快速开始
 
@@ -39,14 +39,14 @@ https://github.com/yanmoon321/agent-workflow-v2
 
 已经在用旧版？先按[升级指南](docs/upgrade.md)检查未完成的任务。本机已有独立安装的 Comet 时，请先[检查命令路径](docs/upgrade.md#已有独立的-comet)，避免覆盖原有程序。
 
-下载 [agent-workflow-2.4.4.tgz](https://github.com/yanmoon321/agent-workflow-v2/releases/download/v2.4.4/agent-workflow-2.4.4.tgz)，与[校验文件](https://github.com/yanmoon321/agent-workflow-v2/releases/download/v2.4.4/SHA256SUMS.txt)核对后，在下载目录直接安装，无需解压。
+下载 [agent-workflow-2.4.5.tgz](https://github.com/yanmoon321/agent-workflow-v2/releases/download/v2.4.5/agent-workflow-2.4.5.tgz)，与[校验文件](https://github.com/yanmoon321/agent-workflow-v2/releases/download/v2.4.5/SHA256SUMS.txt)核对后，在下载目录直接安装，无需解压。
 
 ```sh
-npm install --global --offline --ignore-scripts ./agent-workflow-2.4.4.tgz
+npm install --global --offline --ignore-scripts ./agent-workflow-2.4.5.tgz
 agent-workflow --version
 ```
 
-版本应显示 `2.4.4`。进入要开发的 Git 仓库根目录，执行以下命令。使用 Codex 时将两处 `claude` 换成 `codex`。
+版本应显示 `2.4.5`。进入要开发的 Git 仓库根目录，执行以下命令。使用 Codex 时将两处 `claude` 换成 `codex`。
 
 ```sh
 agent-workflow init --host claude
@@ -112,14 +112,23 @@ agent-workflow status --pending --host claude --json
 
 **推荐在长期项目中搭配 [Comet](https://github.com/rpamis/comet) 使用。** 改一句文案、补一条测试、修一个容易复现的小问题，直接告诉助手就行，无需为每件小事启动 Comet 流程。
 
-比如给编辑器增加离线草稿，断网时怎么保存、恢复联网后如何处理冲突，都需要先和你确认。这类需求适合用 Comet 记录约定、跟进验收和归档。agent-workflow 负责开发分工和复查，归档后可以和普通任务一起检索。
+比如给编辑器增加离线草稿，断网时怎么保存、恢复联网后如何处理冲突，都需要先和你确认。这类需求适合用 Comet 记录约定、跟进验收和归档。归档后，你可以把这次需求和日常修复放在一起检索。
 
 ```text
 用 Comet 规划离线草稿功能。先和我确认断网保存、跨设备冲突和恢复失败时的行为，
 整理出可验证的验收条件。等我确认方案后再开始实现。
 ```
 
-安装包自带官方 `comet` 命令。接入 agent-workflow 时默认不启用 Comet。选择启用时，初始化可能需要联网下载额外组件。
+**查资料无需创建变更。** 安装后，即使项目还没接入 agent-workflow，也能在 Git 仓库中检索已有的模块入口、普通任务记录和 Comet 归档。需要补充资料时，可以再查[本机项目知识](docs/history.md#使用-comet-深查)。
+
+```text
+请只读查一下离线草稿为什么采用当前的冲突处理方式。先找项目里的历史记录和归档，
+如果证据不足，再查 Comet 本机知识。列出依据和当前代码位置，不要创建变更。
+```
+
+启用 Comet 的 Supervisor 后，由它管理同一变更下的子任务、依赖和恢复。主会话按官方进度接手，避免重复派发。
+
+安装包自带官方 Comet 0.6.0 命令行工具。接入 agent-workflow 时默认不启用 Comet。选择启用时，初始化可能需要联网下载额外组件。
 
 <details>
 <summary>手动接入 Comet</summary>

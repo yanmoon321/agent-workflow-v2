@@ -284,10 +284,13 @@ function manageIndex(r: Repo, args: string[]) {
 }
 
 // Old spellings remain input adapters for installed project rules and scripts.
-export function projectKnowledge(r: Repo, c: Config, action: string, args: string[]) {
+export function projectKnowledge(r: Repo, loadConfig: () => Config, action: string, args: string[]) {
   if (action === 'search' || action === 'recall') return recall(r, args)
+  if (action === 'history' && args[0] !== 'add') return history(r, args)
+  // Reads also work on a plain Git checkout. Keep project validation for every mutation.
+  const c = loadConfig()
   if (action === 'record') return recordWork(r, args)
-  if (action === 'history') return args[0] === 'add' ? recordWork(r, args.slice(1)) : history(r, args)
+  if (action === 'history') return recordWork(r, args.slice(1))
   if (action === 'index') return manageIndex(r, args)
   if (args[0] === '--connect') return manageIndex(r, ['connect-comet', ...args.slice(1)])
   if (args[0] === '--set' || (args[0] === 'set' && args.length > 1)) return setNote(r, c, args.slice(1))

@@ -2,7 +2,18 @@
 
 如果你第一次接入这个项目，请从[快速开始](../README.md#快速开始)安装。下面的步骤适用于已经在用 agent-workflow 的项目。
 
-## 从 2.4.3 升级
+## 升级到 2.4.5
+
+从 2.4.4 升级时，原有任务、模块索引和归档都可以沿用。随包的 Comet 从 0.5.9 更新至 0.6.0。升级不会自动启动 Comet 变更，也不会扩大它的文档检索范围。本机已有独立版 Comet 时，请先[核对安装位置](#已有独立的-comet)。
+
+可以把下面这段交给编程助手。
+
+```text
+请按项目升级指南将 agent-workflow 升级到 2.4.5。先核对未完成的外部任务、
+Comet 变更和本机命令来源。如有正在执行或待复查的任务，先向我说明。
+从正式发布页下载并校验安装包，保留已有指引、钩子和个人设置。
+更新后检查两个命令的版本、当前平台接入状态和项目差异。
+```
 
 ### 1. 用旧版本检查未完成的工作
 
@@ -10,24 +21,24 @@
 
 ```sh
 agent-workflow --version
-agent-workflow status --active --json
+agent-workflow status --pending --json
 ```
 
-2.4.3 的筛选参数是 `--active`。2.4.4 推荐使用 `--pending`，旧参数仍可用。
+如果仍在使用 2.4.3，请把 `--pending` 换成 `--active`。已启用 Comet 的项目还应按官方流程核对进行中的变更。
 
 有正在执行或等待复查的外部任务时，先在原工作树收尾。请主会话检查实际改动和测试结果。贸然更新项目文件可能改变复查时需要比对的工作区快照。
 
 ### 2. 更新本机命令
 
-下载 [agent-workflow-2.4.4.tgz](https://github.com/yanmoon321/agent-workflow-v2/releases/download/v2.4.4/agent-workflow-2.4.4.tgz)。安装前可将文件的 SHA-256 与[发布页](https://github.com/yanmoon321/agent-workflow-v2/releases/tag/v2.4.4)中的 `SHA256SUMS.txt` 比对。在下载目录执行以下命令。
+下载 [agent-workflow-2.4.5.tgz](https://github.com/yanmoon321/agent-workflow-v2/releases/download/v2.4.5/agent-workflow-2.4.5.tgz)。安装前请将文件的 SHA-256 与[校验文件](https://github.com/yanmoon321/agent-workflow-v2/releases/download/v2.4.5/SHA256SUMS.txt)比对。在下载目录执行以下命令。
 
 ```sh
-npm install --global --offline --ignore-scripts ./agent-workflow-2.4.4.tgz
+npm install --global --offline --ignore-scripts ./agent-workflow-2.4.5.tgz
 agent-workflow --version
 comet --version
 ```
 
-随包提供的两个命令应分别显示 `2.4.4` 和 `0.5.9`。如果版本没有变化，请先检查终端和编程助手用的是哪一份程序。PowerShell 可用 `Get-Command agent-workflow,comet -All`，macOS 或 Linux 可用 `command -v agent-workflow comet`。
+随包提供的两个命令应分别显示 `2.4.5` 和 `0.6.0`。如果版本没有变化，请先检查终端和编程助手用的是哪一份程序。PowerShell 可用 `Get-Command agent-workflow,comet -All`，macOS 或 Linux 可用 `command -v agent-workflow comet`。
 
 ### 3. 更新项目并核对
 
@@ -40,9 +51,9 @@ agent-workflow config show --host codex
 git status --short
 ```
 
-检查角色、模型偏好和旧任务是否都在，再按编程助手的提示重新加载项目。已接入 Comet 的项目可以运行 `comet status` 查看原需求。无需重新执行 `init`。
+检查角色、模型偏好和旧任务是否都在，再按编程助手的提示重新加载项目。已接入 Comet 的项目可以运行 `comet status` 查看原需求。无需重新执行 `init`。项目中已有的 Comet 技能由官方工具更新。
 
-## 这次升级有哪些变化
+## 从 2.4.3 或更早版本迁移
 
 | 原先的用法 | 升级后怎么做 |
 | --- | --- |
@@ -86,7 +97,7 @@ git status --short
 agent-workflow 的安装包同时提供 `agent-workflow` 和 `comet`。两个安装来源可能会争用同一个命令名。若希望保留现有全局程序，可用独立的 npm 前缀安装本包。
 
 ```sh
-npm install --global --prefix ./workflow-tools --offline --ignore-scripts ./agent-workflow-2.4.4.tgz
+npm install --global --prefix ./workflow-tools --offline --ignore-scripts ./agent-workflow-2.4.5.tgz
 ```
 
 示例将工具放入当前目录的 `workflow-tools`，请选一个会长期保留的位置。在 Windows 上，命令位于该前缀目录，在 macOS 和 Linux 上位于它的 `bin/`。将相应路径加入编程助手的 PATH 后，检查命令来源和版本。不要强制覆盖已有程序。

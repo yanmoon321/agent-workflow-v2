@@ -29,7 +29,8 @@ const allowed = (from, to) => {
   )
     return false
   if (projectDocs.has(from) && (external.has(to) || hooks.has(to) || configuration.has(to))) return false
-  if (to === 'cli') return false
+  if (to === 'cli' || (to === 'host-cli' && from !== 'cli')) return false
+  if (from === 'cli') return ['workspace', 'docs', 'comet', 'config', 'knowledge', 'host-cli'].includes(to)
   if (foundation.has(from)) return foundation.has(to)
   if (leaf.has(from)) return to === 'schema' || to === 'jobs' || (from === 'size' && to === 'brief')
   if ((hooks.has(from) && external.has(to)) || (external.has(from) && hooks.has(to))) return false
@@ -50,6 +51,8 @@ function graphOf(files) {
         issues.push(name + ' has an unresolved module path')
         return
       }
+      if (spec.text.startsWith('@rpamis/comet') && (name !== 'comet' || spec.text !== '@rpamis/comet/bin/comet.js'))
+        issues.push(name + ' bypasses the official Comet CLI')
       if (!spec.text.startsWith('.')) {
         if (leaf.has(name) && spec.text !== 'zod' && !(name === 'brief' && spec.text === 'marked'))
           issues.push(name + ' depends on ' + spec.text)
@@ -90,6 +93,7 @@ function graphOf(files) {
           (ts.isIdentifier(n.expression) && n.expression.text === 'require'))
       )
         edge(n.arguments[0])
+      if (ts.isCallExpression(n) && n.expression.getText(src) === 'import.meta.resolve') edge(n.arguments[0])
       if (
         name !== 'actor' &&
         (ts.isIdentifier(n) || ts.isStringLiteralLike(n)) &&
@@ -162,7 +166,7 @@ test('架构检查会拒绝静态和动态回边、跨层转发、环境变量�
     new Map([
       ['session', "import type { Job } from './dispatch.js'; import('./knowledge.js')"],
       ['knowledge', "import './monitor.js'"],
-      ['monitor', ''],
+      ['monitor', "import '@rpamis/comet/applications'"],
       ['dispatch', "export { f } from './session.js'"],
       ['jobs', "import('./session.js'); process.env['AGENT_WORKFLOW_WORKER']"],
       ['roles', "import fs from 'node:fs'"],
@@ -171,6 +175,7 @@ test('架构检查会拒绝静态和动态回边、跨层转发、环境变量�
   assert.ok(issues.some((x) => x.startsWith('cycle ')))
   for (const problem of [
     'dispatch -> session',
+    'monitor bypasses the official Comet CLI',
     'session -> dispatch',
     'session -> knowledge',
     'knowledge -> monitor',

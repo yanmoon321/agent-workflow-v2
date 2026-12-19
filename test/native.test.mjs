@@ -202,7 +202,7 @@ test('原生任务按任务书分工，无额外路径命令、租约或派发�
     /assess [a-f0-9]{24} direct/,
     /扩围/,
     /禁止拆小/,
-    /Comet/,
+    /Comet.*Supervisor.*不重复派发/,
     /复验通过/,
   ])
     assert.match(parent, rule)

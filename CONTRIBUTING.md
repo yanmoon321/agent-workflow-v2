@@ -23,6 +23,8 @@ node dist/cli.js --version
 npm pack --ignore-scripts
 ```
 
+改动技能时，可以用 `node dist/cli.js comet eval skills/agent-workflow --collect` 查看官方 Eval 的静态评测计划。这一步不运行模型，也不判断代码质量。完整模型评测需要另行配置执行环境和凭据，可能产生费用。
+
 `npm test` 先编译 TypeScript，再运行测试。日常修改可以先用 `npm run build` 重新编译，再用 `node --test test/layout.test.mjs` 等命令只跑相关文件。测试使用临时 Git 仓库和模拟执行器，无需登录九个平台。检查真实平台行为时，请单独说明平台版本、账户条件和验证范围。
 
 - 调整派发、权限或配置时，补上成功和拒绝两种路径。保留旧项目和已有用户配置的升级用例。

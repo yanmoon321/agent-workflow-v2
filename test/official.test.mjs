@@ -80,6 +80,66 @@ test('安装包直接注册官方 bin，兼容入口保留参数、输出与错�
   assert.equal(fs.existsSync(path.join(cwd, '.comet')), false)
 })
 
+test('普通项目按需复用官方本机事实，深查保留来源且无需启动工作流', (t) => {
+  const { cwd, git, aw, comet, call } = fixture(t)
+  git('init', '-q')
+  fs.writeFileSync(path.join(cwd, 'editor.ts'), 'export const save = 1\n')
+  const record = (text) =>
+    aw(
+      'knowledge', 'record', '.', '--id', 'model-editor-save', '--type', 'topology',
+      '--title', '保存入口', '--text', text, '--paths', 'editor.ts', '--evidence', 'editor.ts#L1', '--json',
+    )
+  record('DraftQuartz862 旧事实')
+  record('DraftQuartz862 修订事实')
+  const direct = JSON.parse(comet('knowledge', 'query', '.', '--task', 'DraftQuartz862', '--json'))
+  assert.equal(direct.provider, 'local')
+  assert.equal(direct.result.hits.filter((h) => h.record.id === 'model-editor-save').length, 1)
+  const deep = aw('search', '--comet', 'DraftQuartz862')
+  assert.match(deep, /editor\.ts#L1.*修订事实/)
+  assert.doesNotMatch(deep, /旧事实/)
+  assert.equal(deep.match(/修订事实/g)?.length, 1)
+  fs.renameSync(path.join(cwd, 'editor.ts'), path.join(cwd, 'active.ts'))
+  assert.match(aw('search', '--comet', 'DraftQuartz862'), /依据缺失 editor\.ts#L1/)
+  aw(
+    'knowledge', 'remember', '.', '--title', '保存顺序', '--text', 'EchoQuill732 串行写入',
+    '--paths', 'active.ts', '--evidence', 'active.ts#L1', '--json',
+  )
+  const memo = aw('search', '--comet', 'EchoQuill732')
+  assert.equal(memo.match(/串行写入/g)?.length, 1)
+  assert.doesNotMatch(aw('search', 'DraftQuartz862'), /修订事实/)
+  assert.match(aw('history'), /0 条/)
+  assert.notEqual(call(process.execPath, cli, 'history', 'add', '测试', '改动', '验证').status, 0)
+  for (const name of ['.agent-workflow', '.comet', 'docs/comet', 'openspec', 'docs/workflow/archive'])
+    assert.equal(fs.existsSync(path.join(cwd, name)), false, name)
+
+  const archive = path.join(cwd, 'docs/comet/archive/2026-01-01-login')
+  fs.mkdirSync(archive, { recursive: true })
+  fs.writeFileSync(path.join(archive, 'brief.md'), '# 登录恢复')
+  assert.match(aw('history', 'login'), /2026-01-01-login/)
+  assert.match(aw('search', '登录恢复'), /2026-01-01-login/)
+  assert.equal(fs.existsSync(path.join(cwd, '.agent-workflow')), false)
+
+  const cfg = path.join(cwd, '.comet/config.yaml')
+  fs.mkdirSync(path.dirname(cfg))
+  for (const data of ['', 'knowledge: [', 'knowledge: {provider: remote}', 'knowledge: {provider: unknown}']) {
+    fs.writeFileSync(cfg, data)
+    const result = call(process.execPath, cli, 'search', '--comet', 'DraftQuartz862')
+    assert.notEqual(result.status, 0)
+    assert.doesNotMatch(result.stdout, /修订事实/)
+    assert.equal(fs.readFileSync(cfg, 'utf8'), data)
+  }
+})
+
+test('Eval 只收集当前技能，独立于项目任务与变更', (t) => {
+  const { cwd, aw } = fixture(t)
+  const skill = path.join(cwd, 'agent-workflow')
+  fs.cpSync(path.resolve(import.meta.dirname, '../skills/agent-workflow'), skill, { recursive: true })
+  const plan = aw('comet', 'eval', skill, '--collect')
+  assert.match(plan, /agent-workflow/)
+  assert.equal(fs.existsSync(path.join(cwd, '.agent-workflow')), false)
+  assert.equal(fs.existsSync(path.join(cwd, 'docs/comet')), false)
+})
+
 test('派发安装、配置、更新和卸载保留官方文件及现有钩子', (t) => {
   const { cwd, call, git, aw } = fixture(t)
   git('init', '-q')

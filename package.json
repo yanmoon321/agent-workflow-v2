@@ -1,6 +1,6 @@
 {
   "name": "agent-workflow",
-  "version": "2.4.4",
+  "version": "2.4.5",
   "license": "MIT",
   "private": true,
   "description": "Local agent dispatch with the official Comet CLI",
@@ -33,7 +33,7 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.15.0",
-    "@rpamis/comet": "0.5.9",
+    "@rpamis/comet": "0.6.0",
     "jsonc-parser": "3.3.1",
     "marked": "18.0.11",
     "yaml": "2.9.1",

@@ -51,7 +51,7 @@ export function guide(args: string[]) {
 
 export function projectConfig(r: Repo) {
   const cfg = file(r.root, '.comet/config.yaml')
-  return fs.existsSync(cfg) ? yaml(text(cfg)) : null
+  return fs.existsSync(cfg) ? (yaml(text(cfg)) ?? {}) : null
 }
 export function artifactRoot(r: Repo, project = projectConfig(r)) {
   const root = project?.native?.artifact_root ?? 'docs'
@@ -72,13 +72,11 @@ export function archives(r: Repo) {
 }
 
 // Only the explicit deep lookup crosses the public Comet CLI boundary.
-export function searchLocal(r: Repo, task: string) {
+export function searchLocal(r: Repo, task: string): { source: string; content: string }[] {
+  // Comet defaults to local without a project file. An existing file must opt into local explicitly.
   const project = projectConfig(r)
-  if (!project || project.knowledge?.provider !== 'local')
-    throw Error('深查需要已配置的本地 Comet。请直接查项目文档。')
-  const includes = project.knowledge.local?.include
-  if (!Array.isArray(includes) || !includes.length)
-    console.warn('Comet 未追加项目文档，可按授权运行 index connect-comet。')
+  if (project !== null && project.knowledge?.provider !== 'local')
+    throw Error('深查仅使用本地 Comet，请核对 knowledge.provider 或直接查项目文档。')
   const result = spawnSync(
     process.execPath,
     [cometBin, 'knowledge', 'query', '.', '--task', task, '--json'],
@@ -95,7 +93,25 @@ export function searchLocal(r: Repo, task: string) {
     throw Error('无法确认本地 Comet 结果，请核对项目文档')
   if (response.diagnostics?.length || response.result.diagnostics?.length || response.result.truncated)
     console.warn('Comet 检索可能不完整，请用 history 或核对原文。')
-  return rows.slice(0, 3) as { source: string; content: string }[]
+  return rows.slice(0, 3).map(({ source, content, record, memory }) => {
+    // Comet may render the same text as both the summary and the entire body.
+    const summary = record?.summary ?? memory?.body
+    if (
+      typeof summary === 'string' &&
+      (content === summary + '\n' + summary || content === summary + '\n\n' + summary)
+    )
+      content = summary
+    // A model fact can outlive a rename, even after a rebuild. Never guess its new location.
+    const ref = source.split('#')[0]
+    if (Array.isArray(record?.applicablePaths) && record.applicablePaths.includes(ref)) {
+      try {
+        if (!fs.existsSync(file(r.root, ref))) source = '依据缺失 ' + source
+      } catch {
+        source = '依据待核对 ' + source
+      }
+    }
+    return { source, content }
+  })
 }
 
 // Opt-in only. No implicit project initialization, provider change or replacement of user lists.

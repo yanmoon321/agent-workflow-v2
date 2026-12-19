@@ -8,27 +8,34 @@ agent-workflow 是一个本地命令行工具。你正在对话的编程助手�
 
 ```mermaid
 flowchart TD
-  CLI["cli · 命令入口"] --> Setup["setup / install · 项目接入"]
+  CLI["cli · 命令入口"] --> Host["host-cli · 项目操作与宿主事件"]
+  CLI -.-> Comet["comet · 官方 CLI 和归档"]
+  Host --> Setup["setup / install · 项目接入"]
   Setup --> Hosts["hosts / managed-instructions · 钩子和项目指引"]
   Setup --> Upgrade["state-upgrade · 本机数据迁移"]
-  CLI --> Session["session · 处理宿主事件"]
+  Host --> Session["session · 处理宿主事件"]
   Session --> Native["native · 检查内置任务"]
   Native --> Brief["policy / brief · 任务书与验收项"]
-  CLI --> Dispatch["dispatch · 派发外部任务"]
+  Host --> Dispatch["dispatch · 派发外部任务"]
   Dispatch --> Admission["admission / ownership · 范围与并发"]
   Admission --> Brief
   Dispatch --> Worker["execution / attempt · 运行外部工具"]
   Worker --> Runtime["monitor / runtime · 进程与工作区"]
   Worker --> Jobs["jobs · 任务回执"]
-  CLI --> Review["lifecycle / verification · 复查与收尾"]
+  Host --> Review["lifecycle / verification · 复查与收尾"]
   Review --> Jobs
   CLI -.-> Knowledge["knowledge · 项目知识"]
   Knowledge --> Index["module-index / catalog · 当前入口"]
   Knowledge --> History["history / relevance · 检索历史"]
-  History -.-> Comet["comet · 官方归档与检索"]
+  History -.-> Comet
 ```
 
-### 为什么两种任务的处理方式不同
+### 由谁管理一次任务
+
+入口按命令加载项目知识或宿主操作。官方 CLI 透传不加载派发、宿主配置和执行器。只读检索无需解析角色设置，写入仍需有效配置。启动与工具 Hook 不运行知识查询或 Eval。
+
+- **正式变更**由 Comet 管理阶段、确认和归档。Native 或 Classic 启用 Supervisor 后，它负责子任务依赖、工作树、认领、验证和恢复。同一子任务只在官方流程推进，主会话不要再为它创建外部任务。这里靠技能和任务书协调，宿主原有权限约束仍然生效。
+- **普通任务**由主会话选择下面的执行方式。安装 Comet、存在项目配置或查询了知识都不会自动创建变更。
 
 - **内置子代理**由宿主启动并返回结果。主会话在任务书中写清可以修改的范围和共享文件的负责人。工作流在启动时检查任务书，避免为同一子代理再管理一套进程状态。
 - **外部任务**可能持续到当前对话结束以后。每个任务绑定 Git 工作树，有独立回执。写任务在同一工作树串行执行。要并行写入，需要分开工作树，并由主会话明确范围。
@@ -50,6 +57,7 @@ flowchart TD
 | 文档和确认 | 技能入口提供分工摘要并指向按需说明。docs 使用随包模板和项目覆盖，负责待办、文档读取和校验。document-session 管理文档轮次。handoff 选择日期文件或固定路径 | 交接与任务回执分开，文档可能改变被复验的快照。交接按需创建，命令会提醒未收尾任务。新交接默认使用 docs/workflow/handoff，保留显式目录和非默认 Comet 根 |
 | 普通历史与官方归档 | 主会话只为已复验的普通需求留档。Comet 保有官方流程、原始材料与状态 | relevance 按实际命中功能排序。history 按需读取工作记录和两种官方归档，按日期合并。快捷结果只展示入口与片段，正文筛查需要显式选择。comet 管理配置、官方目录位置和全文检索 |
 | 模块索引与长期知识 | catalog 定义唯一模块数据契约，catalog-migration 负责旧格式导入，module-index 管理现行模块、入口和退役。knowledge 负责权限、复验锁和经验合并。index-sync 只为缺失路径计算唯一内容匹配 | 两种流程共用相同的模块、功能、规格和笔记映射。程序修正能确认的改名。入口变化、拆合、退役及经验有效性由主会话核实。停用保留原文 |
+| Comet 变更和本机项目知识 | 规格、变更、归档和 Supervisor 状态由官方维护。本机知识由官方 knowledge 管理 | 按需查询或引用。项目索引以 Git 共享的模块和功能键为准，不从本机事实反向覆盖。Eval 仅用于评测，不消费派发回执 |
 | 外部集成 | comet 调用随包分发的官方 CLI，git-workflow 处理 Git 检查和工作树 | 外部系统各有状态和权限。工作流不代替用户登录、合并、推送或发布 |
 
 ## 外部任务的生命周期

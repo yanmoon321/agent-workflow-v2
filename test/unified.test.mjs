@@ -10,7 +10,7 @@ import { hostHook } from '../dist/session.js'
 const index = '.agent-workflow/modules.json'
 function example(t) {
   const f = fixture(t)
-  const aw = (cmd, ...args) => projectKnowledge(f.r, f.c, cmd, args)
+  const aw = (cmd, ...args) => projectKnowledge(f.r, () => f.c, cmd, args)
   const commit = () => {
     git(f.r.root, 'add', 'src', index)
     git(

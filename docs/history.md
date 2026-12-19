@@ -108,15 +108,26 @@ agent-workflow notes editor
 
 ## 使用 Comet 深查
 
-已配置本地 Comet 知识库时，可以把功能和已知路径一起放进问题，减少同名结果。
+从 2.4.5 起，在 Git 仓库直接运行 `search` 或 `history` 即可阅读已有记录。两者无需初始化，默认只查仓库内的资料。要写入工作记录、模块索引或笔记，先按项目约定接入 agent-workflow。
+
+需要补查本机知识时才加 `--comet`，可以把功能和已知路径一起放进问题，减少同名结果。
 
 ```sh
 agent-workflow search --comet "历史 自动保存 src/editor.ts"
 ```
 
-深查会调用随包的 Comet，可能刷新索引，返回前三条来源和摘要。需要官方原始结果时用 `agent-workflow knowledge --help` 查找对应命令。
+深查调用随包的 Comet，可能刷新本机索引，最多显示三条来源和摘要。没有 `.comet/config.yaml` 时沿用官方本地默认值。有配置文件时，只有明确设置 `knowledge.provider: local` 才会执行。远程、未知或异常配置不会自动切换。官方命令 `agent-workflow knowledge` 则沿用 Comet 自己的配置。
 
-如果希望 Comet 也能搜到普通历史与工程笔记，确认团队同意更改检索范围后，在 `knowledge.provider: local` 的项目中运行一次 `agent-workflow index connect-comet`。该命令向 `knowledge.local.include` 补入 Markdown 匹配项，可能调整 YAML 排版。安装、升级、卸载不会代你执行。取消连接时只移除新增项。
+| 你想保留什么 | 推荐位置 |
+| --- | --- |
+| 团队共享的当前入口、功能名称和历史关联 | 用 `index set` 更新唯一的模块和功能键 |
+| 团队需要复用的工程经验 | 用 `notes set` 按键维护一份，已有权威文档时只引用 |
+| 本机项目经验 | 用官方 `knowledge remember`，同一主题沿用原标题 |
+| 本机的结构化事实、依赖或拓扑 | 用官方 `knowledge record`，更新时沿用原 `model-` 标识 |
+
+本机记录不会随 Git 共享。深查发现结构化记录引用的适用文件已缺失时会标出原位置。文件仍在也可能发生语义变化，复用前请核对源码和依据。可用 `agent-workflow knowledge get . --id model-editor-save --json` 查看指定记录的诊断，把示例 ID 换成已有标识。
+
+如果希望 Comet 也能搜到普通历史与工程笔记，确认团队同意更改检索范围后，在 `knowledge.provider: local` 的项目中运行一次 `agent-workflow index connect-comet`。该命令向 `knowledge.local.include` 补入两条 Markdown 路径，与 Comet Desktop 的“项目知识文档”共用同一份配置，可能调整 YAML 排版。任务书、交接和模块 JSON 不在新增范围内。安装、升级、卸载不会代你执行。取消连接时只移除新增项。
 
 ## 哪些文件适合提交
 
