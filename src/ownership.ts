@@ -22,16 +22,8 @@ export function checkParallel(r: Repo, args: string[]) {
   })
 }
 
-// Literal paths, one per line or a Markdown list of inline paths. A directory covers its children.
-export function ownership(r: Repo, body: string) {
-  const paths = new Set<string>()
-  for (const match of body.matchAll(/^(?:负责路径|Owns)[：:][ \t]*(.*)$/gim)) {
-    const quoted = Array.from(match[1].matchAll(/\x60([^\x60\n]+)\x60/g), (m) => m[1])
-    for (const item of quoted.length ? quoted : [match[1].trim()]) {
-      paths.add(literal(r, item))
-    }
-  }
-  return [...paths]
+export function ownership(r: Repo, paths: string[]) {
+  return [...new Set(paths.map((item) => literal(r, item)))]
 }
 const canonical = (name: string) => (process.platform === 'win32' ? name.toLowerCase() : name)
 export function covers(scope: string[], name: string) {

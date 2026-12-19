@@ -1,5 +1,6 @@
 import { tempProject } from './fixture.mjs'
 import { data } from '../dist/yaml-config.js'
+import { parseBrief } from '../dist/brief.js'
 import { checkSize } from '../dist/size.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -260,7 +261,7 @@ test('本地按需启用任务规模和上下文检查，取消后恢复通用�
     const res = command(['config', ...args])
     assert.equal(res.status, 0, res.stderr)
   }
-  const check = (msg) => checkSize(msg, config(r.root))
+  const check = (msg) => checkSize(parseBrief(msg), config(r.root))
   const pre = () =>
     hook(r, config(r.root), {
       hook_event_name: 'PreToolUse',

@@ -17,6 +17,8 @@ flowchart TD
   Conf --> Models[models]
   CLI --> Session[session]
   Session --> Native[native / policy / size]
+  Native --> Brief[brief]
+  Run --> Policy[policy] --> Brief
   Session --> Write[write-intent / authority / ownership]
   Session --> Doc[document-session / approval / docs / handoff]
   CLI --> Run[dispatch]
@@ -66,7 +68,7 @@ flowchart TD
 | 任务书和并行归属 | policy 解析正式验收项、任务与引用摘要，size 管理规模提示，ownership 比较路径 | 原生并行以任务书分工，不建立额外记录。手动分组命令只比较路径。外部并行写入按工作树和归属互斥。外部写任务执行前后和复验时重新核验引用。审查不通过可退回和补审 |
 | 外部回执 | jobs 维护版本、读写、活动状态和历史异常。dispatch 建立任务，execution 记录结果，lifecycle 变更复验状态 | 本机 runs/ 中每个任务一份 JSON。旧版缺字段按旧协议解释，扩展字段保留。查询可报告坏文件，有授权意义的全量检查需要完整历史 |
 | 日志与进程 | attempt 管理每次执行的临时目录和进程作用域，monitor 采集每 20 分钟的活动信息，runtime 负责工作区摘要和进程核对 | 每次尝试单独记录日志和结果。额度不足可用备用平台，容量问题有限指数退避，工作区已变更不自动重派。孤立进程不凭 PID 盲目终止 |
-| 文档和确认 | 技能入口提供分工摘要并指向按需说明。docs 使用随包模板和项目覆盖，负责待办、文档读取和校验。document-session 管理文档轮次。handoff 选择日期文件或固定路径 | 交接与任务回执分开，文档可能改变被复验的快照。保留明确交接请求，命令提醒未收尾任务。新交接默认使用 workflow/handoff，保留显式目录和非默认 Comet 根 |
+| 文档和确认 | 技能入口提供分工摘要并指向按需说明。docs 使用随包模板和项目覆盖，负责待办、文档读取和校验。document-session 管理文档轮次。handoff 选择日期文件或固定路径 | 交接与任务回执分开，文档可能改变被复验的快照。保留明确交接请求，命令提醒未收尾任务。新交接默认使用 docs/workflow/handoff，保留显式目录和非默认 Comet 根 |
 | 普通历史与官方归档 | 主会话只为已复验的普通需求留档。Comet 保有官方流程、原始材料与状态 | relevance 按实际命中功能排序。history 按需读取工作记录和两种官方归档，按日期合并。快捷结果只展示入口与片段，正文筛查需要显式选择。comet 管理配置、官方目录位置和全文检索 |
 | 模块索引与长期知识 | catalog 定义唯一模块数据契约，catalog-migration 负责旧格式导入，module-index 管理现行模块、入口和退役。knowledge 负责权限、复验锁和经验合并。index-sync 只为缺失路径计算唯一内容匹配 | 两种流程共用相同的模块、功能、规格和笔记映射。程序修正能确认的改名。入口变化、拆合、退役及经验有效性由主会话核实。停用保留原文 |
 | 外部集成 | comet 调用随包分发的官方 CLI，git-workflow 处理 Git 检查和工作树 | 外部系统各有状态和权限。工作流不代替登录，不自动合并、推送、发布或清理用户服务 |
@@ -95,6 +97,10 @@ stateDiagram-v2
 
 中断是根据进程现场推导的显示状态。旧 running 记录在确认相关进程都停止后可关闭或重派。原任务转为 superseded，新编号通过 previous 指回原记录。复查通过 parent 指向同工作树和同一版交付。主会话执行 done 时统一验证证据与必需审查，完成前撤回可补派，完成后不得单独撤回审查。done 退出活动列表，配置的交接提醒仅对写入生效。历史 accepted 可读。用户验收留在 Comet。
 
+brief 统一解析任务书正文。policy、size 和派发共用解析结果。invocation 只裁剪附带的长报告，主会话负责说明具体返工原因。runtime 对同一次观察共享未暂存文件枚举及内容读取。暂存改名按 Git 原生路径条件计算，交付输入包括根目录和上级目录的已知共享配置。回执复验在同一把锁内复用读取结果。
+
+现行索引的模块 ID 和功能键确定关联。普通历史可用 `@模块ID.功能键` 引用，不复制入口信息。relevance 对明确关联优先匹配，history 负责来源、显示限额和按需正文查询。只有显式深查才调用 Comet 的官方检索。
+
 同树外部写入仍串行。声明负责范围时保存起点与交付摘要。完整快照变化后，仅允许附本次复验证据且没有关联审查要求的独立交付，沿同树后续成功任务的首尾快照回放。任务、分支、引用、负责路径、已列入 runtime 的共享清单与配置保持一致。未知变化和旧格式缺失证据的情形沿用完整快照校验。共享输入清单不能推断业务依赖，拆分仍由主会话负责。
 
 ## 合并与保留的实现
@@ -114,7 +120,7 @@ stateDiagram-v2
 
 ## 可执行约束和度量
 
-当前生产 TypeScript 包含 50 个模块、200 条运行时依赖和 31 条仅类型依赖。相对 2c4f15c，旧本机数据的切换和迁移集中到 state-upgrade。下表来自同轮架构测试的 AST 输出。
+当前生产 TypeScript 包含 51 个模块、201 条运行时依赖和 32 条仅类型依赖。下表来自同轮架构测试的 AST 输出。
 
 运行 npm test 将先用 tsconfig 的严格模式编译，再执行包含反例的 test/architecture.test.mjs。禁止引入依赖环、CLI 反向依赖、领域规则直接访问 I/O、宿主钩子与外部执行互相导入、身份变量旁路和转发导出。项目记录命令由 CLI 按需加载，安装模块只接入旧索引迁移。正常钩子和派发不读取历史或知识。CI 矩阵为 Windows 和 Linux 的 Node 22.18.0、24。AST 静态检查覆盖源码内 import、字面量动态加载及类型边。它不推导 shell、子进程、宿主回调和外部依赖内部的调用关系。
 
@@ -129,6 +135,7 @@ stateDiagram-v2
 | approval | workspace |  |
 | attempt | actor |  |
 | authority | actor, config, size, workspace | write-intent |
+| brief |  |  |
 | catalog-migration | catalog, docs, workspace |  |
 | catalog | docs, workspace |  |
 | cli | actor, authority, comet, config, dispatch, docs, doctor, execution, git-workflow, handoff, host-context, hosts, install, job-query, jobs, knowledge, lifecycle, monitor, ownership, policy, session, settings, setup, workspace, yaml-config | schema |
@@ -158,7 +165,7 @@ stateDiagram-v2
 | monitor | jobs, runtime, workspace |  |
 | native | policy, roles, workspace, write-intent | host-context, schema |
 | ownership | workspace |  |
-| policy | size, workspace | schema |
+| policy | brief, size, workspace | schema |
 | providers |  |  |
 | relevance | catalog, catalog-migration | workspace |
 | roles |  | schema |
@@ -167,7 +174,7 @@ stateDiagram-v2
 | session | actor, authority, config, docs, document-session, handoff, hosts, jobs, native, ownership, providers, roles, workspace, write-intent | host-context, schema |
 | settings | actor, config, config-view, providers, roles, workspace, yaml-config |  |
 | setup | config, providers, roles, yaml-config | schema, workspace |
-| size |  | schema |
+| size |  | brief, schema |
 | state-upgrade | jobs, workspace |  |
 | verification |  | jobs, schema |
 | windows-runner |  |  |

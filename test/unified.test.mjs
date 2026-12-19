@@ -478,3 +478,18 @@ test('升级当天重复留档沿用旧路径，避免同一条历史出现两�
   assert.deepEqual(fs.readdirSync(f(dir)), [])
   assert.match(query('history'), /1 条/)
 })
+
+test('显式功能关联随名称、路径和符号变化保留，拒绝不存在的关联', (t) => {
+  const { write, aw, query } = example(t)
+  aw('index', 'set', 'editor', 'src/editor.ts', '--entry', 'save=保存', 'src/editor.ts#save')
+  const record = () => aw('history', 'add', '@editor.save 旧格式兼容', '依据保留', '已复验')
+  record()
+  record()
+  assert.throws(() => aw('history', 'add', '@editor.unknown 错误指向', '记录', '实测'), /未知功能/)
+  write('src/writer.ts', 'export function write(){}')
+  aw('index', 'set', 'editor', 'src/writer.ts', '--entry', 'save=写入', 'src/writer.ts#write')
+  for (const name of ['写入', '@editor.save', 'src/writer.ts'])
+    assert.match(query('search', name), /旧格式兼容/)
+  assert.doesNotMatch(query('history', '@editor.other'), /旧格式兼容/)
+  assert.equal(query('history', '@editor.save').match(/旧格式兼容/g)?.length, 1)
+})

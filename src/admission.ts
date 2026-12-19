@@ -1,7 +1,7 @@
 import { active, jobs, type Job } from './jobs.js'
 import { disjoint, pendingConflict } from './ownership.js'
 import { checkReferences, baseline } from './policy.js'
-import { snapshot, deliverySnapshot } from './runtime.js'
+import { capture } from './runtime.js'
 import { file, text, type Repo } from './workspace.js'
 import type { Config } from './schema.js'
 
@@ -29,11 +29,11 @@ export function verifyReferences(r: Repo, j: Job, config?: Config) {
 
 // A full snapshot mismatch can be accounted for only by a contiguous chain of
 // successful non-overlapping workers. Never bless an arbitrary change outside owns.
-function accountedFor(r: Repo, j: Job, now: string) {
+function accountedFor(r: Repo, j: Job, now: string, delivery?: string, receipts?: Job[]) {
   if (!j.delivery || !j.owns?.length || j.readOnly || j.requireReview || j.parent || !j.end || !j.snapshot)
     return false
-  if (deliverySnapshot(r, j.owns) !== j.delivery) return false
-  const history = jobs(r)
+  if (delivery !== j.delivery) return false
+  const history = receipts ?? jobs(r)
   if (history.some((x) => x.parent === j.id && ['running', 'review', 'done'].includes(x.status))) return false
   let cursor = j.snapshot
   const later = history
@@ -54,14 +54,14 @@ function accountedFor(r: Repo, j: Job, now: string) {
   }
   return false
 }
-export function assertCurrent(r: Repo, j: Job, allowIndependent = false) {
+export function assertCurrent(r: Repo, j: Job, allowIndependent = false, receipts?: Job[]) {
   if (j.root !== r.root) throw Error('请在原任务 worktree 中执行')
   verifyReferences(r, j)
   if (!j.revision || baseline(r, j.task) !== j.revision)
     throw Error('现场、任务书或分支变化，请重新核对后退回或关闭任务')
-  const now = snapshot(r)
+  const { full: now, delivery } = capture(r, allowIndependent && j.delivery ? j.owns : undefined, 'review')
   if (now === j.snapshot) return
-  if (!allowIndependent || !accountedFor(r, j, now))
+  if (!allowIndependent || !accountedFor(r, j, now, delivery, receipts))
     throw Error('现场、任务书或分支变化，请重新核对后退回或关闭任务')
   console.warn('其他独立派发已修改工作区。以主会话本次提供的复验证据为准。')
 }

@@ -1,7 +1,8 @@
 import * as fs from 'node:fs'
 import { checkSize } from './size.js'
+import { parseBrief, type Brief } from './brief.js'
 import { type Repo, file, git, hash, json, text } from './workspace.js'
-import { type Config } from './schema.js'
+import type { Config } from './schema.js'
 
 function head(root: string) {
   try {
@@ -10,48 +11,56 @@ function head(root: string) {
     return 'unborn'
   }
 }
-export const baseline = (r: Repo, task: string) =>
-  hash(json([text(file(r.root, task)), head(r.root), git(r.root, 'branch', '--show-current')]))
-export function criteria(content: string) {
-  return Array.from(
-    new Set([...content.matchAll(/^\s*(?:[-*]\s*)?(A\d+)[：: ]/gim)].map((m) => m[1].toUpperCase())),
-  )
-}
-function references(r: Repo, source: string) {
+export const baseline = (r: Repo, task: string, source = text(file(r.root, task))) =>
+  hash(json([source, head(r.root), git(r.root, 'branch', '--show-current')]))
+
+function references(r: Repo, task: Brief) {
   const visited = new Set<string>()
   const refs: string[] = []
-  function visit(s: string, depth: number) {
-    for (const m of s.matchAll(
-      /^(?:[-*]\s*)?(?:任务书|需求文档|引用|Task|Brief)\s*[:：]\s*[`"']?([^`"'\r\n]+?\.md)[`"']?\s*$/gim,
-    )) {
-      const target = file(r.root, m[1])
+  const parsed: Brief[] = []
+  function visit(brief: Brief, depth: number) {
+    for (const name of brief.links) {
+      const target = file(r.root, name)
       if (visited.has(target)) continue
       if (depth >= 5 || visited.size >= 20 || fs.statSync(target).size > 1_000_000)
         throw Error('任务书引用超出范围')
       visited.add(target)
-      const ref = text(target)
-      refs.push(ref)
-      visit(ref, depth + 1)
+      const raw = text(target)
+      const nested = parseBrief(raw)
+      refs.push(raw)
+      parsed.push(nested)
+      visit(nested, depth + 1)
     }
   }
-  visit(source, 0)
-  return refs
+  visit(task, 0)
+  return { refs, parsed }
 }
 
-export function checkTask(r: Repo, c: Config, source: string, advise?: (message: string) => void) {
-  if (!source.trim() || /<(?:可观察的完成条件|相对文件路径|[^<>\n]*填写[^<>\n]*)>/.test(source))
+export function checkTask(
+  r: Repo,
+  c: Config,
+  source: string,
+  advise?: (message: string) => void,
+  readOnly = false,
+) {
+  const task = parseBrief(source)
+  if (
+    !task.text.trim() ||
+    (!readOnly && /<(?:可观察的完成条件|相对文件路径|[^<>\n]*填写[^<>\n]*)>/.test(task.text)) ||
+    task.text.includes('<可观察的完成条件>')
+  )
     throw Error('请先填写任务书')
-  if (c.preferences.strictEvidence && !criteria(source).length)
-    throw Error('请在任务书中列出 A 编号验收项')
-  const refs = references(r, source)
+  if (c.preferences.strictEvidence && !task.ids.length) throw Error('请在任务书中列出 A 编号验收项')
+  if (readOnly) return { ...task, refs: [] }
+  if (task.exampleOwns && !task.owns.length) throw Error('请在代码示例外明确负责路径')
+  const { refs, parsed } = references(r, task)
   if (advise || c.guards.maxCriteria || c.guards.maxFiles) {
-    const note = checkSize(source, c, refs)
+    const note = checkSize(task, c, parsed)
     if (note) advise?.(note)
   }
-  return refs
+  return { ...task, refs }
 }
-
 export function checkReferences(r: Repo, source: string, expected: string, config?: Config) {
-  const refs = config ? checkTask(r, config, source) : references(r, source)
+  const { refs } = config ? checkTask(r, config, source) : references(r, parseBrief(source))
   if (hash(json(refs)) !== expected) throw Error('任务引用已变化')
 }

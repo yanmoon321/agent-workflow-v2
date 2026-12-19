@@ -142,6 +142,7 @@ agent-workflow notes set editor 旧设备 "固件 1.2 遇到双写会拒收，�
 agent-workflow notes editor
 ```
 
+- 已登记功能可在普通记录标题开头写 `@editor.save 修复自动保存`，其中 `editor` 是模块 ID，`save` 是该模块的功能键。两者分别使用字母、数字、下划线或短横线，区分大小写。写入时校验关联。改显示名、路径或符号时沿用原键，用新名称、新入口路径或 `search "@editor.save"` 可找回旧记录。共用路径时用明确的键。未关联的旧记录仍按标题和模块等线索查，不回填。跨模块迁移、拆分或改键时请保留原关联线索，不自动猜测。
 - 普通记录保存在 `docs/workflow/archive/`。标题包含稳定模块名和主题，正文记录相关路径、原因、验证和缺口。标题最多 72 个 UTF-16 码元，另两项各 600，均为单行。同一天相同三项重试复用文件，不同内容分别保留。工具不抓取聊天或 diff。参数可能留在终端历史中，只传已脱敏结论。
 - `.agent-workflow/modules.json` 仅保存当前映射。沿用模块 ID 与模块内功能键。改显示名用 `--name 编辑器` 或 `--entry save=自动保存 文件#符号`，不追加时间版本。相同名称映射到不同键会被拒绝。目录按模块每行一项，整份上限 2 MB。新增模块先提供完整代码文件或目录列表。已有模块可以只改入口。提供代码路径则替换完整代码范围。重复 `--entry 功能 文件#符号` 可登记多个入口，符号可省略，含 # 建议加引号。文件存在和模块归属由程序检查，符号含义与实际位置由主会话核对。
 - 用 `--test 测试路径`、`--ref 规格或归档中的文档.md` 关联证据。每类可重复传入完整列表，未传沿用原值。传 `--test -` 或 `--ref -` 显式清除相应列表。已有官方结论只引用原文。新工程笔记保存在 `docs/workflow/knowledge/模块.md`，按模块和键更新。确认过时后用 `notes set 模块 键 --drop` 删除对应的未手改条目。仅记录源码难恢复且已验证的约束。新模块也可直接用 `notes set 模块 键 结论 代码路径` 建立索引。
@@ -153,7 +154,7 @@ agent-workflow notes editor
 
 已有本地 Comet 配置且允许调整知识范围时，可一次性执行 `agent-workflow index connect-comet`。它仅向 `knowledge.provider: local` 项目的 `knowledge.local.include` 添加普通历史与笔记的 Markdown 匹配项，保留其他配置语义，YAML 排版可能调整。安装、升级和卸载不代替用户做此决定。取消时只移除新增项。
 
-`agent-workflow search --comet 关键词` 显式调用随包的官方本地全文检索。回顾旧决策可用 `agent-workflow search --comet "历史 登录"`。深查可能刷新索引，只显示前三条来源和摘要。遇到超时、无结果或不完整诊断时直接核对项目文件。官方原始结果可通过 `agent-workflow knowledge` 的子命令获取。
+`agent-workflow search --comet 关键词` 显式调用随包的官方本地全文检索。回顾旧决策可用 `agent-workflow search --comet "历史 登录"`。若多处同名且已知路径，可写 `agent-workflow search --comet "历史 登录 src/auth.ts"`。深查可能刷新索引，只显示前三条来源和摘要。遇到超时、无结果或不完整诊断时直接核对项目文件。官方原始结果可通过 `agent-workflow knowledge` 的子命令获取。
 
 ### 命名与兼容
 

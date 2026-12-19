@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { workerId } from './actor.js'
 import { cancelFile, put, readJob, record, report, type Job, type Attempt } from './jobs.js'
 import { executable, builtin } from './providers.js'
-import { stamp, stopTree, classify, snapshot, deliverySnapshot } from './runtime.js'
+import { stamp, stopTree, classify, snapshot, capture } from './runtime.js'
 import { baseline } from './policy.js'
 import { startAttempt } from './attempt.js'
 import { attemptLog, checkMessage, monitor, inspectJob } from './monitor.js'
@@ -167,8 +167,7 @@ export async function worker(r: Repo, id: string, launcher: Launcher = executabl
     if (j.policyDigest && j.policyDigest !== policyDigest(c, j))
       throw Error('派发策略已变化，请核对配置后重新派发')
     let retries = 0
-    const initial = snapshot(r)
-    const outside = j.owns?.length ? snapshot(r, j.owns) : undefined
+    const { full: initial, outside } = capture(r, j.owns, 'before')
     const check = monitor(r, j, initial, () => {
       put(r, j)
       if (foreground && j.lastCheck) console.error(checkMessage(id, j.lastCheck))
@@ -186,13 +185,14 @@ export async function worker(r: Repo, id: string, launcher: Launcher = executabl
       if (result === 'ok') {
         if (j.baseline !== baseline(r, j.task)) throw Error('任务书、分支或 HEAD 已变更，请人工核对')
         verifyReferences(r, j)
-        if (outside && outside !== snapshot(r, j.owns))
+        const after = capture(r, j.owns)
+        if (outside && outside !== after.outside)
           throw Error('负责路径以外出现修改，保留现场，主会话须核对差异')
         if (!j.readOnly && j.owns?.length) {
           j.initialSnapshot = initial
-          j.delivery = deliverySnapshot(r, j.owns)
+          j.delivery = after.delivery
         }
-        j.snapshot = snapshot(r)
+        j.snapshot = after.full
         if (j.readOnly && j.snapshot !== initial) throw Error('只读期间工作区出现修改，请人工核对')
         j.revision = j.baseline
         j.status = 'review'

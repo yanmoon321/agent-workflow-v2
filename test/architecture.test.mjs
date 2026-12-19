@@ -5,7 +5,7 @@ import path from 'node:path'
 import ts from 'typescript'
 
 const root = path.resolve(import.meta.dirname, '../src')
-const leaf = new Set(['roles', 'verification', 'size', 'schema'])
+const leaf = new Set(['roles', 'verification', 'size', 'brief', 'schema'])
 const foundation = new Set(['actor', 'workspace', 'providers', 'host-context', 'runtime', 'schema'])
 const hooks = new Set(['session', 'native', 'write-intent', 'authority', 'document-session', 'approval'])
 const external = new Set(['dispatch', 'invocation', 'execution', 'lifecycle', 'monitor', 'attempt'])
@@ -31,7 +31,7 @@ const allowed = (from, to) => {
   if (projectDocs.has(from) && (external.has(to) || hooks.has(to) || configuration.has(to))) return false
   if (to === 'cli') return false
   if (foundation.has(from)) return foundation.has(to)
-  if (leaf.has(from)) return to === 'schema' || to === 'jobs'
+  if (leaf.has(from)) return to === 'schema' || to === 'jobs' || (from === 'size' && to === 'brief')
   if ((hooks.has(from) && external.has(to)) || (external.has(from) && hooks.has(to))) return false
   if (from === 'jobs' && !foundation.has(to)) return false
   if (configuration.has(from) && (hooks.has(to) || external.has(to))) return false
@@ -51,7 +51,8 @@ function graphOf(files) {
         return
       }
       if (!spec.text.startsWith('.')) {
-        if (leaf.has(name) && spec.text !== 'zod') issues.push(name + ' depends on ' + spec.text)
+        if (leaf.has(name) && spec.text !== 'zod' && !(name === 'brief' && spec.text === 'marked'))
+          issues.push(name + ' depends on ' + spec.text)
         return
       }
       const to = path.posix

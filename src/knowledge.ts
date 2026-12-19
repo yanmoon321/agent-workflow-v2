@@ -8,6 +8,7 @@ import type { Config } from './schema.js'
 import {
   index,
   logDir,
+  featureRef,
   noteDir,
   modules,
   entries,
@@ -161,7 +162,10 @@ export function recordWork(r: Repo, args: string[], now = new Date()) {
   const stamp = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
     .map((n) => String(n).padStart(2, '0'))
     .join('-')
-  const tag = title.replace(/[^\p{L}\p{N}._-]+/gu, '-')
+  const token = title.split(/\s/, 1)[0]
+  const ref = featureRef(token)
+  const topic = ref ? title.slice(token.length).trim() : title
+  const tag = (ref ? token + '~' : '') + topic.replace(/[^\p{L}\p{N}._-]+/gu, '-')
   const after = '# ' + title + '\n\n' + stamp + '\n\n' + decision + '\n\n验证与边界　' + proof + '\n'
   const suffix = '/' + stamp + '-' + tag + '-' + hash(after).slice(0, 12) + '.md'
   publish(r, () => {
@@ -172,6 +176,12 @@ export function recordWork(r: Repo, args: string[], now = new Date()) {
     const before = body(r, name)
     if (fs.existsSync(file(r.root, name)) && before.replace(/\r\n/g, '\n') !== after)
       throw Error('同名记录已修改，保留原文 ' + name)
+    if (ref && !before) {
+      const catalog = readCatalog(r).catalog
+      const m = catalog.modules[ref.module]
+      if (!m?.entries || !Object.hasOwn(m.entries, ref.key))
+        throw Error('未知功能标识 ' + token + '，请核对模块 ID 和功能键')
+    }
     const edits = [{ name, before, after: before || after }]
     try {
       const update = syncIndex(r)

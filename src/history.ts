@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import { archives, searchLocal } from './comet.js'
 import { body } from './docs.js'
 import { heading, logDir, noteDirs } from './catalog.js'
-import { context, type MatchedModule } from './relevance.js'
+import { context, rank, type MatchedModule } from './relevance.js'
 import { file, records, type Repo } from './workspace.js'
 
 const limit = (s: string, n: number) => {
@@ -147,7 +147,7 @@ export function search(r: Repo, query: string, deep: boolean) {
   const { score, current } = context(r, query)
   const results = timeline(r).map((item) => ({ item, points: score(item) }))
   // Archive slugs can be opaque. Probe a bounded number of primary titles, never scan bodies here.
-  if (!results.some((x) => x.points >= 65)) {
+  if (!results.some((x) => x.points >= rank.feature)) {
     const recent = results
       .filter((x) => x.item.kind !== '普通')
       .sort((a, b) => descending(a.item, b.item))

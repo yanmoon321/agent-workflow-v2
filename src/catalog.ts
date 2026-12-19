@@ -1,8 +1,15 @@
+import { visit } from 'jsonc-parser'
 import { z } from 'zod'
 import fs from 'node:fs'
 import { body } from './docs.js'
 import { file, hash, records, type Repo } from './workspace.js'
 
+// A stable reference is opt-in. It is never inferred from a mutable title or a path.
+const featureId = /^@([\p{L}\p{N}_-]+)\.([\p{L}\p{N}_-]+)$/u
+export function featureRef(value: string) {
+  const match = featureId.exec(value)
+  return match ? { module: match[1], key: match[2] } : undefined
+}
 export const index = records.catalog
 export const logDir = records.history
 export const noteDir = records.notes
@@ -80,17 +87,26 @@ export function validateEntries(m: Module) {
 // JSON.parse accepts duplicate keys. Inspect object members before accepting the decoded value.
 function rejectDuplicates(s: string) {
   const stack: Set<string>[] = []
-  for (const match of s.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[{}]/g)) {
-    const token = match[0]
-    if (token === '{') stack.push(new Set())
-    else if (token === '}') stack.pop()
-    else if (match[1]) {
-      const key = token.includes('\\') ? JSON.parse(token.slice(0, -1)) : token.slice(1, -match[1].length - 1)
-      const keys = stack.at(-1)!
-      if (key === '__proto__' || keys.has(key)) throw Error('模块索引重复键 ' + key)
-      keys.add(key)
-    }
-  }
+  visit(
+    s,
+    {
+      onObjectBegin() {
+        stack.push(new Set())
+      },
+      onObjectEnd() {
+        stack.pop()
+      },
+      onObjectProperty(key) {
+        const keys = stack.at(-1)!
+        if (key === '__proto__' || keys.has(key)) throw Error('模块索引重复键 ' + key)
+        keys.add(key)
+      },
+      onError() {
+        throw Error('模块索引格式无效')
+      },
+    },
+    { disallowComments: true, allowTrailingComma: false },
+  )
 }
 function checked(data: unknown): Catalog {
   const parsed = schema.safeParse(data)

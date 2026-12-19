@@ -62,14 +62,15 @@ export function transition(r: Repo, c: Config, action: string, id: string, args:
         throw Error('仅能确认有报告的待复查任务')
       const proof = args.join(' ').trim()
       const independent = !!proof && !p.crossReview.includes(j.role) && !p.independentReview.includes(j.role)
-      assertCurrent(r, j, independent)
+      const history = jobs(r)
+      assertCurrent(r, j, independent, history)
       if (j.parent) {
         const parent: Job = readJob(record(r, j.parent))
         if (!canReview(r, parent) || parent.snapshot !== j.snapshot) throw Error('关联的实现任务已经变化')
         assertCurrent(r, parent)
       }
       verifyProof(j, p, proof)
-      verifyReviews(j, p, jobs(r))
+      verifyReviews(j, p, history)
       j.status = 'done'
       j.evidence = proof
     } else throw Error('未知状态操作')

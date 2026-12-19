@@ -7,7 +7,7 @@ import { disjoint, inWorktree, ownership } from './ownership.js'
 import { folder, put, readJob, record, type Job } from './jobs.js'
 import { executable, builtin, platformId } from './providers.js'
 import { stamp } from './runtime.js'
-import { baseline, checkTask, criteria } from './policy.js'
+import { baseline, checkTask } from './policy.js'
 import { cli, file, hash, json, locked, text, type Repo } from './workspace.js'
 import { config } from './config.js'
 import { rolePolicy } from './roles.js'
@@ -76,10 +76,7 @@ function planJob(
     if (!dry) executable(reviewer, r.state)
   }
   const content = text(file(r.root, task))
-  if (!content.trim() || content.includes('<可观察的完成条件>')) throw Error('请先填写任务书 ' + task)
-  const ids = criteria(content)
-  if (c.preferences.strictEvidence && !ids.length) throw Error('请填写 A 编号验收项 ' + task)
-  const refs = readOnly ? [] : checkTask(r, c, content, (note) => console.warn(task, note))
+  const { ids, refs, owns } = checkTask(r, c, content, (note) => console.warn(task, note), readOnly)
   if (parent) {
     assertCurrent(r, parent)
     if (role === 'review' && c.preferences.crossReview.includes(parent.role)) {
@@ -99,7 +96,7 @@ function planJob(
     recordVersion: 1,
     id,
     allocation: readOnly ? undefined : (allocation ?? previous?.allocation ?? { mode: 'single', size: 1 }),
-    owns: readOnly ? undefined : ownership(r, content),
+    owns: readOnly ? undefined : ownership(r, owns),
     criteria: parent?.criteria ?? ids,
     ...(requireReview ? { requireReview } : {}),
     parent: parent?.id,
@@ -116,7 +113,7 @@ function planJob(
     fallback,
     root: r.root,
     task,
-    baseline: baseline(r, task),
+    baseline: baseline(r, task, content),
     status: 'running',
     pid: 0,
     start: new Date().toISOString(),
@@ -224,8 +221,7 @@ async function runGroup(entries: Plan[]): Promise<void> {
 function launch({ tree: r, settings: c, job, previous }: Plan, waitForReport: boolean) {
   const { id } = job
   locked(r.state, () => {
-    if (job.parent && !canReview(r, readJob(record(r, job.parent))))
-      throw Error('复查对象状态已变化')
+    if (job.parent && !canReview(r, readJob(record(r, job.parent)))) throw Error('复查对象状态已变化')
     if (previous && readJob(record(r, previous.id)).status !== previous.status)
       throw Error('原任务状态已变化')
     slots(r, c, job)
