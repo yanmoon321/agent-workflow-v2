@@ -1,10 +1,22 @@
+# 本地依赖与构建产物
 node_modules/
 dist/
-*.log
-.env*
+*.tsbuildinfo
+
+# 测试输出、实验记录与发布附件
+/coverage/
+/test-results/
+/reports/
+/artifacts/
+/agent-workflow-*.zip
+/SHA256SUMS.txt
 *.tgz
-.DS_Store
+*.log
+
+# 本机配置与编辑器
+.env*
 .agent-workflow/
 .codex/
 .idea/
 .vscode/
+.DS_Store

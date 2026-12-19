@@ -1,6 +1,7 @@
 {
   "name": "agent-workflow",
   "version": "2.4.4",
+  "license": "MIT",
   "private": true,
   "description": "Local agent dispatch with the official Comet CLI",
   "type": "module",

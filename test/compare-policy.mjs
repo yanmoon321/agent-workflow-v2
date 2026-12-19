@@ -1,11 +1,11 @@
-// Run in the isolated lab. Pass a built package or a checkout with dist/.
+// Usage: node test/compare-policy.mjs [directory containing dist/]
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import assert from 'node:assert/strict'
-const pkg = path.resolve(process.argv[2])
+const pkg = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, '..'))
 const get = (name) => import(pathToFileURL(path.join(pkg, 'dist', name + '.js')))
 const { repo, git, save, text, cli } = await get('workspace')
 const { hostHook } = await get('session')

@@ -19,6 +19,8 @@ agent-workflow config show --host codex --json
 | 给团队设定角色和要求 | 在 `.agent-workflow/config.yaml` 中维护 `roles` | 共享该配置的项目成员 |
 | 调整需求流程、个人记忆或 Comet 归档 | 查阅项目里的 [Comet](https://github.com/rpamis/comet) 指引和官方 CLI 帮助 | 由 Comet 管理 |
 
+首次接入时也可以提供一份配置文件。例如，将[只读数据库审查角色示例](../examples/preferences.json)放到项目的 `examples/` 目录后，运行 `agent-workflow init --host codex --config examples/preferences.json`。已有配置的项目请直接[调整角色分工](#角色分工)。
+
 ### 工具是怎么选出来的
 
 1. **先看你这次的要求。** 临时指定的执行平台和模型只作用于当前任务。

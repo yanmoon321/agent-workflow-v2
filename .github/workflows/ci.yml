@@ -26,4 +26,7 @@ jobs:
           package=$(npm pack --ignore-scripts --silent)
           target="$RUNNER_TEMP/aw-smoke"
           npm install --prefix "$target" --offline --ignore-scripts --no-audit --no-fund "$PWD/$package"
-          node "$target/node_modules/agent-workflow/dist/cli.js" --version
+          installed="$target/node_modules/agent-workflow"
+          cmp LICENSE "$installed/LICENSE"
+          cmp node_modules/@rpamis/comet/LICENSE "$installed/node_modules/@rpamis/comet/LICENSE"
+          node "$installed/dist/cli.js" --version
