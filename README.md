@@ -48,7 +48,11 @@ npm install --global --offline --ignore-scripts ./agent-workflow-2.4.3.tgz
 
 `--comet` 会先配置派发器，再调用官方 `comet init`。主会话可以在 `--` 后传入官方初始化选项，详见 `comet init --help`。平台、Native 或 Classic 工作流及技能安装由 Comet 处理。两个命令可以离线安装，官方初始化可能联网获取额外组件。例如，同时选择两种流程时会尝试全局安装缺少的 OpenSpec。
 
-## 从 2.4.1 或本地 2.4.2 升级
+## 升级已有项目
+
+外部任务复验通过后用 `done` 完成，交接提醒随可写任务完成触发。旧的 `accepted` 回执仍可读，已有 `done` 无须补操作。请从脚本中移除 `accept ID --confirm`。用户验收由 Comet 管理。
+
+Codex 自动审批默认关闭，原有共享开关不再授权。如需启用，仅在本机设置 `providers.codex.autoApproval`。Git 跟踪的本机配置无法开启自动审批，详见[执行平台与配置](docs/integrations.md)。
 
 安装新版后，主会话在已有项目运行 `agent-workflow update`。程序保留原 JSON 和旧任务记录，后续读取 `.agent-workflow/config.yaml` 与主工作树的 `.agent-workflow/runtime/local.yaml`。待复查任务先接手再更新，避免重写项目文件导致验收依据变化。现有 Comet 配置、技能和任务继续由官方 CLI 管理。
 
@@ -92,5 +96,3 @@ npm pack
 ```
 
 第三方组件及许可见 [THIRD_PARTY.md](THIRD_PARTY.md)。
-
-外部任务复验通过后用 `done` 完成，交接提醒随可写任务完成触发。旧的 `accepted` 回执仍可读，已有 `done` 无须补操作。请从脚本中移除 `accept ID --confirm`。用户验收由 Comet 管理。

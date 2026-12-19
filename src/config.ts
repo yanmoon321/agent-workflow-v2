@@ -48,11 +48,9 @@ export function resolveConfig(r: Repo, overrides: Record<string, unknown>, nativ
     parent[parts.at(-1)!] = value
   }
   if (c.providers.codex.autoApproval) {
-    const home = path.dirname(path.dirname(r.state))
-    if (
-      git(home, 'ls-files', '--', '.agent-workflow/runtime/local.yaml', '.agent-workflow/runtime/local.json')
-    )
-      throw Error('本机配置已被 Git 跟踪，不能授权 Codex 自动审批。请先关闭 providers.codex.autoApproval')
+    // Linked checkouts use the primary worktree's local preferences. Tracked settings cannot grant approval.
+    if (git(r.state, 'ls-files', '--', ':(icase)local.yaml', ':(icase)local.json'))
+      c.providers.codex.autoApproval = false
   }
   c.defaults.platform = current(c.defaults.platform)
   for (const [name, role] of Object.entries(c.roles)) {

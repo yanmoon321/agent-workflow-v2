@@ -63,8 +63,7 @@ export function transition(r: Repo, c: Config, action: string, id: string, args:
       assertCurrent(r, j)
       if (j.parent) {
         const parent: Job = readJob(record(r, j.parent))
-        if (!canReview(r, parent) || parent.snapshot !== j.snapshot)
-          throw Error('关联的实现任务已经变化')
+        if (!canReview(r, parent) || parent.snapshot !== j.snapshot) throw Error('关联的实现任务已经变化')
         assertCurrent(r, parent)
       }
       const proof = args.join(' ').trim()
@@ -75,7 +74,11 @@ export function transition(r: Repo, c: Config, action: string, id: string, args:
     } else throw Error('未知状态操作')
     put(r, j)
     if (j.status === 'done' && !j.readOnly && !j.parent && p.handoffReminder) {
-      save(handoffReminder(r), String(Date.now()))
+      try {
+        save(handoffReminder(r), String(Date.now()))
+      } catch (error) {
+        console.warn('任务已完成，未能保存交接提醒。', (error as Error).message)
+      }
       console.warn('请核对运行中任务，整理交接和新会话提示词。')
     }
     if (asJson) console.log(json({ id, status: j.status, evidence: j.evidence || null }))

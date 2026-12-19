@@ -167,15 +167,19 @@ test('高风险任务需要关联审查、原始编号证据和独立终检', as
   complete(audit)
   assert.throws(() => complete(key), /final/)
   complete(make('final', 'codex', key))
+  const { handoffReminder } = await import('../dist/handoff.js')
+  assert.equal(fs.existsSync(handoffReminder(r)), false)
   complete(key)
+  assert.ok(Number(text(handoffReminder(r))) > 0)
   assert.equal(parse(record(r, key)).status, 'done')
   assert.throws(() => run(r, c, 'review', task, ['--for', key, '--platform', 'agy', '--dry-run']), /待复查/)
-  for (const op of ['reject', 'close']) assert.throws(() => transition(r,c,op,audit,['withdraw']), /不能单独撤回/)
-  const historical = {...parse(record(r,key)), status:'accepted'}
-  save(record(r,key),json(historical))
-  const {readJob,pending} = await import('../dist/jobs.js')
-  assert.equal(pending(readJob(record(r,key))),false)
-  assert.throws(() => transition(r,c,'reject',audit,['withdraw']), /不能单独撤回/)
+  for (const op of ['reject', 'close'])
+    assert.throws(() => transition(r, c, op, audit, ['withdraw']), /不能单独撤回/)
+  const historical = { ...parse(record(r, key)), status: 'accepted' }
+  save(record(r, key), json(historical))
+  const { readJob, pending } = await import('../dist/jobs.js')
+  assert.equal(pending(readJob(record(r, key))), false)
+  assert.throws(() => transition(r, c, 'reject', audit, ['withdraw']), /不能单独撤回/)
   const next = make('build', 'codex')
   transition(r, c, 'reject', next, ['needs work'])
   const info = () => parse(path.join(r.state, 'runs', next + '.json'))
@@ -186,6 +190,34 @@ test('高风险任务需要关联审查、原始编号证据和独立终检', as
   save(f('data'), 'changed')
   assert.throws(() => complete(stale), /变化/)
 })
+test('交接提醒保存异常不改变已落盘的 done，也不污染 JSON', async (t) => {
+  const { r, f, call } = await fixture(t, { handoffReminder: true })
+  const id = randomUUID()
+  const { baseline } = await import('../dist/policy.js')
+  save(path.join(r.state, 'handoff'), 'occupied')
+  save(path.join(r.state, 'runs', id + '.md'), 'ok')
+  save(
+    record(r, id),
+    json({
+      id,
+      root: r.root,
+      task: 'task.md',
+      role: 'build',
+      provider: 'codex',
+      readOnly: false,
+      status: 'review',
+      snapshot: snapshot(r),
+      revision: baseline(r, 'task.md'),
+    }),
+  )
+  const result = call(['done', id, '--json'])
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stderr, /未能保存交接提醒/)
+  assert.equal(JSON.parse(result.stdout).status, 'done')
+  assert.equal(parse(record(r, id)).status, 'done')
+  assert.equal(text(f('.agent-workflow/runtime/handoff')), 'occupied')
+})
+
 test('取消标记与已结束进程能恢复未写完的最终状态', async (t) => {
   const { r } = await fixture(t)
   const id = randomUUID()

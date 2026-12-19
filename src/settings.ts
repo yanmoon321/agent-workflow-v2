@@ -91,6 +91,8 @@ export async function settings(r: Repo, args: string[]) {
               : value
       }
       const c = resolveConfig(r, next)
+      if (key === 'providers.codex.autoApproval' && value === 'true' && !c.providers.codex.autoApproval)
+        throw Error('本机配置已被 Git 跟踪，不能授权 Codex 自动审批')
       if (previous) {
         for (const name of Object.keys(c.roles)) {
           if (rolePolicy(c, name).platform === rolePolicy(previous, name).platform) continue

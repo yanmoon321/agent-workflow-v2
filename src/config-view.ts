@@ -67,6 +67,8 @@ export async function showConfig(r: Repo, asJson: boolean, queryModels: boolean,
   const overrides = readLocal(r),
     c = resolveConfig(r, overrides),
     available = detected(r.state)
+  if (overrides['providers.codex.autoApproval'] === true && !c.providers.codex.autoApproval)
+    console.warn('本机配置已被 Git 跟踪，已忽略 Codex 自动审批授权。')
   if (queryModels && value && !available.includes(value)) throw Error('本机没有可用的 ' + value)
   const discovery = queryModels
     ? Object.fromEntries(
