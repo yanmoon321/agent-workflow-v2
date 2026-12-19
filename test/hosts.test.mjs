@@ -247,6 +247,8 @@ test('派发、切换平台时保留待核验证据、按需关联复查，拒�
   const run = (...args) => aw('run', ...args).match(/[0-9a-f-]{36}/)[0]
   const id = run('build', 'task.md', '--require-review')
   assert.match(aw('wait', id), /DELIVER/)
+  aw('uninstall')
+  assert.ok(fs.existsSync(f('.agent-workflow/install.json')), 'pending delivery must survive uninstall')
   const next = boot('claude')
   assert.equal(next.host.state, 'deferred')
   assert.ok(!fs.existsSync(f(next.host.path)))
@@ -355,4 +357,23 @@ test('旧 Codex 钩子同样识别子会话和驼峰工具字段', (t) => {
   const native = { hookEventName: 'PreToolUse', toolName: 'spawn_agent', tool_input: {} }
   assert.equal(invoke(native).hookSpecificOutput?.permissionDecision, 'deny')
   assert.deepEqual(invoke({hook_event_name:'PreCompact', session_id:'a', subagent_id:'b'}), {})
+})
+
+test('卸载预检保留损坏的宿主、清单与项目文件，修好后可重试', (t) => {
+  const { f, call, aw } = project(t)
+  aw('init', '--host', 'claude')
+  const manifest = f('.agent-workflow/install.json')
+  const hooks = f('.claude/settings.json')
+  const original = text(hooks)
+  const plan = text(manifest)
+  const agents = text(f('AGENTS.md'))
+  save(hooks, '{')
+  assert.match(call(['uninstall'], '', {}, 1), /claude/)
+  assert.equal(text(hooks), '{')
+  assert.equal(text(manifest), plan)
+  assert.equal(text(f('AGENTS.md')), agents)
+  save(hooks, original)
+  aw('uninstall')
+  assert.ok(!fs.existsSync(manifest))
+  assert.ok(!fs.existsSync(hooks))
 })

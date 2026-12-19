@@ -54,16 +54,16 @@ export function launchTools(host: Host) {
       return []
   }
 }
-export const events = ['PreCompact', 'UserPromptSubmit', 'Stop', 'SubagentStart', 'PreToolUse', 'SessionStart']
-export const cmd = 'agent-workflow hook'
+const events = ['PreCompact', 'UserPromptSubmit', 'Stop', 'SubagentStart', 'PreToolUse', 'SessionStart']
+const cmd = 'agent-workflow hook'
 const legacyMatcher = '^(Agent|spawn_agent|send_input|SendMessage)$'
-export const toolMatcher = (tools: string[]) =>
+const toolMatcher = (tools: string[]) =>
   '^(' +
   [...new Set(['Agent', 'spawn_agent', 'send_input', 'SendMessage', ...toolNames, ...shells, ...tools])].join(
     '|',
   ) +
   ')$'
-export const group = (key: string, matcher = legacyMatcher) => ({
+const group = (key: string, matcher = legacyMatcher) => ({
   ...(key === 'PreToolUse' ? { matcher } : {}),
   hooks: [{ type: 'command', command: cmd, timeout: 15 }],
 })
@@ -113,7 +113,20 @@ type Owned = {
   newVersion: boolean
   managed?: Record<string, string>
 }
-type Plan = { hosts?: Partial<Record<Host, Owned>>; codex?: boolean }
+export const manifest = meta + '/install.json'
+export type Plan = {
+  hosts?: Partial<Record<Host, Owned>>
+  version: number
+  assets: Record<string, string>
+  hooks: string[]
+  git: boolean
+  agents: boolean
+  createdAgents: boolean
+  createdHooks: boolean
+  full?: boolean
+  codex?: boolean
+  matcher?: string
+}
 function read(r: Repo, h: Host) {
   const fname = files[h],
     dst = file(r.root, fname)
@@ -169,8 +182,8 @@ function legacyGroups(hooks: any, event: string) {
 }
 
 export function codexDiagnostics(r: Repo, confirmTools: string[]) {
-  const m = file(r.root, meta + '/install.json')
-  const plan: Plan = fs.existsSync(m) ? parse(m) : {}
+  const m = file(r.root, manifest)
+  const plan: Partial<Plan> = fs.existsSync(m) ? parse(m) : {}
   const status = hostStatus(r, 'codex')
   const issues: string[] = []
   const { group: hooks } = read(r, 'codex')
@@ -188,8 +201,8 @@ export function codexDiagnostics(r: Repo, confirmTools: string[]) {
 
 export function hostStatus(r: Repo, h: Host) {
   try {
-    const m = file(r.root, meta + '/install.json')
-    const plan: Plan = fs.existsSync(m) ? parse(m) : {}
+    const m = file(r.root, manifest)
+    const plan: Partial<Plan> = fs.existsSync(m) ? parse(m) : {}
     const data = read(r, h)
     let state = data.state
     if (h === 'codex' && data.source && state !== 'disabled') {
@@ -304,4 +317,56 @@ export function syncHost(r: Repo, h: Host, plan: Plan, remove = false) {
   }
   fs.rmSync(receipt(r, h), { force: true })
   if (!remove) (plan.hosts ??= {})[h] = info
+}
+
+export function prepareCodex(r: Repo, plan: Plan, remove: boolean, enable: boolean, tools?: string[]) {
+  const hooks = file(r.root, files.codex)
+  const matcher = tools ? toolMatcher(tools) : plan.matcher
+  plan.codex ||= enable || !!plan.hooks.length
+  if (!remove && enable && plan.hosts?.codex) {
+    const info = read(r, 'codex')
+    for (const event of events)
+      if (!Array.isArray(info.group?.[event] ?? [])) throw Error('Hook 事件格式错误 ' + event)
+    syncHost(r, 'codex', plan, true)
+    delete plan.hosts.codex
+  }
+  const current = plan.codex && fs.existsSync(hooks) ? parse(hooks) : {}
+  if (!current || typeof current !== 'object' || Array.isArray(current)) throw Error('hooks.json 格式错误')
+  current.hooks ??= {}
+  if (typeof current.hooks !== 'object' || Array.isArray(current.hooks)) throw Error('hooks 字段应为对象')
+  const original = json(current)
+  for (const event of plan.codex ? events : []) {
+    const arr = current.hooks[event] ?? []
+    if (!Array.isArray(arr)) throw Error('Hook 事件格式错误 ' + event)
+    if (event === 'PreToolUse' && plan.hooks.includes(event)) {
+      const old = arr.findIndex((v: unknown) => json(v) === json(group(event, plan.matcher)))
+      if (old >= 0) arr[old] = group(event, matcher)
+    }
+    const pos = arr.findIndex((entry: unknown) => json(entry) === json(group(event, matcher)))
+    if (remove) {
+      if (plan.hooks.includes(event) && pos >= 0) {
+        arr.splice(pos, 1)
+        if (!arr.length) delete current.hooks[event]
+      }
+    } else if (
+      pos < 0 &&
+      !arr.some((entry: { hooks?: { command: string }[] }) => entry.hooks?.some((h) => h.command === cmd))
+    ) {
+      current.hooks[event] = [...arr, group(event, matcher)]
+      if (!plan.hooks.includes(event)) plan.hooks.push(event)
+    }
+  }
+  plan.matcher = matcher
+  return () => {
+    if (json(current) !== original) {
+      if (
+        remove &&
+        plan.createdHooks &&
+        !Object.keys(current.hooks).length &&
+        Object.keys(current).length === 1
+      )
+        fs.unlinkSync(hooks)
+      else save(hooks, json(current))
+    }
+  }
 }

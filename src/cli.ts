@@ -20,7 +20,8 @@ import { launchTools, hostStatus } from './hosts.js'
 import { briefing, hostHook, toolName } from './session.js'
 import { ensureHost } from './install.js'
 import { handoffPrompt, notes, validate } from './docs.js'
-import { check, install, worktree } from './install.js'
+import { install } from './install.js'
+import { check, worktree } from './git-workflow.js'
 import { worker, inspectJob, run } from './dispatch.js'
 
 const [action, ...args] = process.argv.slice(2)

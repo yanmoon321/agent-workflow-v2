@@ -14,7 +14,8 @@ import { validateConfig } from '../dist/config.js'
 import { templates } from '../dist/workspace.js'
 import { hostHook } from '../dist/session.js'
 import { hook, validate, notes } from '../dist/docs.js'
-import { install as originalInstall, check } from '../dist/install.js'
+import { install as originalInstall } from '../dist/install.js'
+import { check } from '../dist/git-workflow.js'
 
 function install(r, action, args) {
   const c = data(path.join(templates, 'config.yaml'))
