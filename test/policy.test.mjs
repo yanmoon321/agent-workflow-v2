@@ -12,7 +12,8 @@ import { setup } from '../dist/setup.js'
 import { hook } from '../dist/docs.js'
 import { checkTask, backlog } from '../dist/policy.js'
 import { classify, snapshot, live } from '../dist/runtime.js'
-import { transition, run, worker, inspectJob, record } from '../dist/dispatch.js'
+import { record } from '../dist/jobs.js'
+import { transition, run, worker, inspectJob } from '../dist/dispatch.js'
 
 async function fixture(t, preferences = {}, skip = false) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'flow-suite-')))
@@ -187,6 +188,11 @@ test('取消标记与已结束进程能恢复未写完的最终状态', async (t
   save(file, json({ id, pid: 0, status: 'running' }))
   await assert.rejects(inspectJob(r, id), /中断/)
   assert.equal(parse(file).status, 'running')
+  save(file, json({ id, root: r.root, pid: 2147483646, child: process.pid, status: 'running' }))
+  await assert.rejects(inspectJob(r, id), /执行程序仍在运行/)
+  assert.throws(() => transition(r, config(r), 'cancel', id, ['--confirm']), /执行程序仍在运行/)
+  assert.equal(fs.existsSync(file + '.cancel'), false)
+  save(file, json({ id, pid: 0, status: 'running' }))
   save(file + '.cancel', 'cancel')
   await assert.rejects(inspectJob(r, id), /已取消/)
   assert.equal(parse(file).status, 'cancelled')

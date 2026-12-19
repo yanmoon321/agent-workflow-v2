@@ -6,7 +6,7 @@ import os from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { cli, repo, save, json, parse, text, git } from '../dist/core.js'
 import { hosts, hostStatus } from '../dist/hosts.js'
-import { put, record, report } from '../dist/dispatch.js'
+import { put, record, report } from '../dist/jobs.js'
 import { randomUUID } from 'node:crypto'
 
 function project(t) {

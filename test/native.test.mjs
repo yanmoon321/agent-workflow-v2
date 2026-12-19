@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { cli, repo, git, text, save, config } from '../dist/core.js'
 import { hostHook } from '../dist/session.js'
-import { jobs, put } from '../dist/dispatch.js'
+import { jobs, put } from '../dist/jobs.js'
 import { hostStatus } from '../dist/hosts.js'
 import { checkParallel } from '../dist/ownership.js'
 

@@ -6,7 +6,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { cli, config, git, hash, json, repo, save, text } from '../dist/core.js'
-import { jobs } from '../dist/dispatch.js'
+import { jobs } from '../dist/jobs.js'
 import { snapshot } from '../dist/runtime.js'
 
 function fixture(t) {
@@ -121,4 +121,20 @@ test('升级时先接手旧报告，待验收的工作树快照保持有效，�
   aw('update')
   assert.match(text(f(name)), /docs\/handoff\//)
   assert.equal(jobs(r)[0].status, 'closed')
+})
+
+test('损坏历史单独报告，写入检查保守拒绝，旧记录仍可读', (t) => {
+  const { r, f, aw } = fixture(t)
+  const good = randomUUID(), broken = randomUUID(), mismatch = randomUUID()
+  const target = (id) => path.join(r.state, 'runs', id + '.json')
+  save(target(good), json({ id: good, root: r.root, status: 'closed', provider: 'gpt' }))
+  save(target(broken), '{"privateId":"do-not-echo"')
+  save(target(mismatch), json({ id: good, root: r.root, status: 'running', pid: 42 }))
+  const status = JSON.parse(aw('status', '--json'))
+  assert.equal(status.total, 1)
+  assert.equal(status.jobs[0].provider, 'codex')
+  assert.deepEqual(status.invalidRecords.sort(), [broken, mismatch].sort())
+  assert.doesNotMatch(JSON.stringify(status), /do-not-echo/)
+  assert.throws(() => jobs(r), /记录损坏/)
+  assert.equal(text(target(broken)), '{"privateId":"do-not-echo"')
 })

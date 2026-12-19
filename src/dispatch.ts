@@ -1,13 +1,13 @@
 import { disjoint, inWorktree, ownership, pendingConflict } from './ownership.js'
 import { platformId } from './yaml-config.js'
-import { latest } from './handoff.js'
+import { active, cancelFile, folder, jobs, put, readJob, record, report, workerLost, type Job } from './jobs.js'
 import { executable, builtin, parameters } from './providers.js'
 export { executable }
 import { stamp, live, stopTree, classify, snapshot } from './runtime.js'
 import { missingReviews, verifyProof } from './verification.js'
 import { baseline, checkTask, checkReferences, criteria } from './policy.js'
 import { startAttempt } from './attempt.js'
-import { attemptLog, checkMessage, lastActivity, monitor, type HealthCheck } from './monitor.js'
+import { attemptLog, checkMessage, monitor } from './monitor.js'
 import { spawn } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -24,7 +24,6 @@ import {
   hash,
   json,
   locked,
-  parse,
   save,
   text,
   type Repo,
@@ -32,129 +31,6 @@ import {
   type Provider,
 } from './core.js'
 
-export type Job = {
-  owns?: string[]
-  allocation?: { mode: 'single' | 'group'; batch?: string; size: number }
-  requireReview?: boolean
-  binding?: { change: string } // Historical records only.
-  agyMode?: string
-  warning?: string
-  lastCheck?: HealthCheck
-  id: string
-  root: string
-  role: string
-  task: string
-  baseline: string
-  provider: Provider
-  fallback: Provider | null
-  readOnly: boolean
-  model?: string
-  effort?: string
-  status:
-    | 'running'
-    | 'review'
-    | 'done'
-    | 'failed'
-    | 'cancelled'
-    | 'rejected'
-    | 'superseded'
-    | 'accepted'
-    | 'closed'
-  stamp?: string
-  child?: number
-  childStamp?: string
-  parent?: string
-  revision?: string
-  previous?: string
-  rounds?: number
-  reason?: string
-  evidence?: string
-  args?: string[]
-  end?: string
-  references?: string
-  snapshot?: string
-  criteria?: string[]
-  pid: number
-  start: string
-  attempts: number
-  error?: string
-}
-function readJob(f: string): Job {
-  const job: Job = parse(f)
-  job.provider = platformId(job.provider)
-  if (job.fallback) job.fallback = platformId(job.fallback)
-  return job
-}
-const folder = (r: Repo) => path.join(r.state, 'runs')
-export function record(r: Repo, id: string) {
-  if (!/^[0-9a-f-]{36}$/.test(id)) throw Error('任务编号无效')
-  return path.join(folder(r), id + '.json')
-}
-export const put = (r: Repo, j: Job) => save(record(r, j.id), json(j))
-export const report = (r: Repo, id: string) => path.join(folder(r), id + '.md')
-const cancelFile = (r: Repo, id: string) => record(r, id) + '.cancel'
-export const active = (j: Job) =>
-  j.status === 'running' && (live(j.pid, j.stamp) || !!(j.child && live(j.child, j.childStamp)))
-export function jobs(r: Repo): Job[] {
-  if (!fs.existsSync(folder(r))) return []
-  return fs
-    .readdirSync(folder(r))
-    .filter((n) => /^[0-9a-f-]{36}\.json$/.test(n))
-    .map((n) => readJob(path.join(folder(r), n)))
-    .sort((a, b) => (a.start ?? '').localeCompare(b.start ?? ''))
-}
-export const pending = (j: Job) =>
-  !['accepted', 'superseded', 'closed'].includes(j.status) &&
-  (j.status !== 'done' || (!j.readOnly && !j.binding))
-export function status(r: Repo, c?: Config) {
-  const history = jobs(r)
-  const all = history.filter(pending)
-  console.log(
-    '工作树',
-    r.root,
-    '累计派发',
-    history.length,
-    '待处理',
-    all.length,
-    '返工',
-    history.filter((j) => j.previous).length,
-  )
-  if (!all.length) console.log('没有在运行或待复查的任务')
-  const handoff = c ? fs.statSync(file(r.root, latest(r, c)), { throwIfNoEntry: false })?.mtimeMs : undefined
-  for (const j of all) {
-    const last = lastActivity(r, j)
-    const idle = Math.max(0, Math.floor((Date.now() - last) / 60000))
-    const changed = j.status === 'running' ? last : Math.max(last, fs.statSync(record(r, j.id)).mtimeMs)
-    const interrupted = j.status === 'running' && !active(j)
-    console.log(
-      j.id,
-      j.role,
-      j.provider,
-      interrupted ? 'interrupted' : j.status,
-      j.root,
-      j.task,
-      '报告',
-      report(r, j.id),
-      j.error || j.reason || '',
-      '耗时',
-      Math.round(((Date.parse(j.end || '') || Date.now()) - (Date.parse(j.start) || Date.now())) / 1000) +
-        's',
-      j.status === 'running' && !interrupted
-        ? '最近活动 ' +
-            idle +
-            ' 分钟前' +
-            (c?.preferences.stallMinutes && idle >= c.preferences.stallMinutes ? '，可能停滞' : '')
-        : '',
-      j.lastCheck && j.status === 'running' ? checkMessage(j.id, j.lastCheck) : '',
-      j.binding
-        ? '旧版任务 ' + j.binding.change
-        : interrupted || ['failed', 'rejected', 'cancelled'].includes(j.status)
-          ? '核对现场后执行 agent-workflow retry ' + j.id
-          : '',
-      j.root === r.root && handoff && changed > handoff ? '交接记录可能过期' : '',
-    )
-  }
-}
 function slots(r: Repo, c: Config, j: Job) {
   const history = jobs(r)
   if (!j.readOnly) {
@@ -304,6 +180,7 @@ function planJob(
   )
     throw Error('请填写 A 编号验收项')
   const job: Job = {
+    recordVersion: 1,
     id,
     allocation: readOnly ? undefined : (allocation ?? previous?.allocation ?? { mode: 'single', size: 1 }),
     owns: readOnly ? undefined : ownership(r, content),
@@ -678,6 +555,7 @@ export async function inspectJob(r: Repo, id: string, silent = false) {
       }
     })
   }
+  if (workerLost(j)) throw Error('后台进程已中断，执行程序仍在运行，请核对现场后再处理')
   if (j.warning) console.warn(j.warning)
   if (!['review', 'done', 'accepted', 'rejected'].includes(j.status))
     throw Error(j.error || '后台进程已中断，请核对工作区后重新派发')
@@ -716,6 +594,7 @@ export function transition(r: Repo, c: Config, action: string, id: string, args:
     const j = read()
     if (j.root !== r.root) throw Error('请在原任务 worktree 中执行')
     if (action === 'cancel') {
+      if (workerLost(j)) throw Error('后台进程已中断，执行程序仍在运行，请核对现场后再处理')
       if (j.status !== 'running' || !live(j.pid, j.stamp) || args.join(' ') !== '--confirm')
         throw Error('仅可取消活动任务，请确认后提供 --confirm')
       save(cancelFile(r, id), 'cancel')
@@ -770,48 +649,4 @@ export function transition(r: Repo, c: Config, action: string, id: string, args:
     if (asJson) console.log(json({ id, status: j.status, evidence: j.evidence || null }))
     else console.log(id, j.status, '不会自动归档、合并或推送')
   })
-}
-
-export function overview(r: Repo, asJson: boolean, args: string[] = [], extra: Record<string, unknown> = {}) {
-  const onlyActive = args.includes('--active')
-  const i = args.indexOf('--recent')
-  const n = i >= 0 ? Number(args[i + 1]) : 0
-  if (i >= 0 && (!Number.isSafeInteger(n) || n < 1)) throw Error('请指定 --recent 正整数')
-  let all = asJson || onlyActive || n ? jobs(r) : []
-  if (onlyActive) all = all.filter(pending)
-  if (n) all = all.slice(-n).reverse()
-  if (!asJson && (onlyActive || n)) {
-    for (const j of all)
-      console.log(
-        j.id,
-        j.role,
-        j.status === 'running' && !active(j) ? 'interrupted' : j.status,
-        j.root,
-        report(r, j.id),
-      )
-    if (!all.length) console.log('没有匹配的任务')
-  }
-  if (asJson)
-    console.log(
-      json({
-        root: r.root,
-        ...extra,
-        total: all.length,
-        redispatches: all.filter((j) => j.previous).length,
-        jobs: all.map((j) => {
-          const last = lastActivity(r, j)
-          return {
-            ...j,
-            platform: j.provider,
-            binding: j.binding?.change,
-            status: j.status === 'running' && !active(j) ? 'interrupted' : j.status,
-            report: report(r, j.id),
-            elapsedSeconds: Math.round(
-              ((Date.parse(j.end ?? '') || Date.now()) - Date.parse(j.start)) / 1000,
-            ),
-            lastActivity: new Date(last).toISOString(),
-          }
-        }),
-      }),
-    )
 }

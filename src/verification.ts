@@ -1,5 +1,5 @@
 import type { Config } from './core.js'
-import type { Job } from './dispatch.js'
+import type { Job } from './jobs.js'
 
 type Preferences = Config['preferences']
 

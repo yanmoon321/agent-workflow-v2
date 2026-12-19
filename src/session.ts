@@ -1,5 +1,5 @@
 import { handoffHint } from './handoff.js'
-import { active, jobs, pending as isPending } from './dispatch.js'
+import { active, byStart, displayedStatus, jobs, pending as isPending } from './jobs.js'
 import { hook } from './docs.js'
 import { childSession, launchError } from './native.js'
 import { launchTools, observed, shells, toolNames, type Host } from './hosts.js'
@@ -20,8 +20,8 @@ export function briefing(r: Repo, c: Config) {
   const available = detected(r.state)
   const current = jobs(r).filter((j) => j.root === r.root && isPending(j))
   const pending = current
-    .slice(-6)
-    .map((j) => j.id + ' ' + j.role + ' ' + (j.status === 'running' && !active(j) ? 'interrupted' : j.status))
+    .sort(byStart).slice(-6)
+    .map((j) => j.id + ' ' + j.role + ' ' + displayedStatus(j))
   return [
     r.host ? rule.replaceAll('<当前平台>', r.host) : rule,
     r.host

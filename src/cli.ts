@@ -4,7 +4,8 @@ import { assess } from './authority.js'
 import { hasConfig } from './yaml-config.js'
 import { latest, prepare } from './handoff.js'
 import { backlog, checkTask, practice } from './policy.js'
-import { transition, overview } from './dispatch.js'
+import { status, overview } from './job-query.js'
+import { transition } from './dispatch.js'
 import { guide, cometVersion, cometBin, official } from './comet.js'
 import { settings } from './settings.js'
 import { adapter, builtin } from './providers.js'
@@ -17,7 +18,7 @@ import { briefing, hostHook } from './session.js'
 import { ensureHost } from './install.js'
 import { handoffPrompt, notes, validate } from './docs.js'
 import { check, install, worktree } from './install.js'
-import { status, worker, inspectJob, run, executable } from './dispatch.js'
+import { worker, inspectJob, run, executable } from './dispatch.js'
 
 const [action, ...args] = process.argv.slice(2)
 async function main() {

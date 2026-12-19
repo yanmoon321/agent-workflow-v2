@@ -1,28 +1,18 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Repo } from './core.js'
-import type { Job } from './dispatch.js'
+import { report, type Job, type HealthCheck } from './jobs.js'
 import { live, snapshot } from './runtime.js'
 
 const intervalMinutes = 20
 const interval = intervalMinutes * 60_000
-export type HealthCheck = {
-  at: string
-  elapsedMinutes: number
-  alive: boolean
-  lastActivity: string
-  idleMinutes: number
-  workspaceChanged: boolean | null
-  log: string
-}
-
 export const attemptLog = (r: Repo, j: Job) => path.join(r.state, 'runs', j.id + '.' + j.attempts + '.log')
 
 // A status write, including this check itself, is not evidence that work progressed.
 export function lastActivity(r: Repo, j: Job) {
   const log = attemptLog(r, j)
   let last = Math.max(Date.parse(j.start) || 0, Date.parse(j.lastCheck?.lastActivity ?? '') || 0)
-  for (const file of [log, log + '.out', path.join(r.state, 'runs', j.id + '.md')]) {
+  for (const file of [log, log + '.out', report(r, j.id)]) {
     const stat = fs.statSync(file, { throwIfNoEntry: false })
     if (stat?.size) last = Math.max(last, stat.mtimeMs)
   }
