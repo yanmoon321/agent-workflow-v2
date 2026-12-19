@@ -38,7 +38,7 @@
 
 打开仓库后，请按平台提示信任项目、启用钩子或重启会话。正常情况下，助手会从项目指引找到 [agent-workflow 技能](../skills/agent-workflow/SKILL.md)。若所用工具没有自动读取 `AGENTS.md`，可以直接让它先读这个文件。
 
-- 新会话开始时，助手会得到简短的分工指引、可用平台和当前工作树最近未处理的任务。执行者只收到自己的职责提示。OpenCode 使用请求上下文事件。
+- 新会话开始时，助手会得到简短的分工指引和可用平台。当前工作树有未结任务时，启动提示给出总数和最近一项的编号。执行者只收到自己的职责提示。OpenCode 使用请求上下文事件。
 - Claude Code 的技能在 `.claude/skills/agent-workflow/`，其余平台共用 `.agents/skills/agent-workflow/`。版本较旧或未启用技能时，还可以通过项目指引和钩子接入。已有同名自定义技能会保留。
 - `init --comet` 先配置 agent-workflow，再运行官方 `comet init`。需要传给 Comet 的选项放在 `--` 后面，先用 `comet init --help` 核对。选择工作流、安装 Comet 技能都由官方工具处理。某些选择会尝试联网安装额外组件，例如 OpenSpec。
 - 默认使用随包提供的任务书和角色模板。用 `agent-workflow template TASK` 查看模板。需要放到项目里定制时再加 `--full`。`--git-hooks` 与 `--codex-hooks` 用于额外检查，基础接入不要求开启。
@@ -73,7 +73,9 @@ agent-workflow status --recent 10 --json
 | `failed`、`cancelled` 或 `rejected` | 先确认进程已停止并检查已有改动。需要继续时用 `agent-workflow retry 任务编号` |
 | `done` | 主会话已核对外部任务。是否合并、提交，以及 Comet 的用户验收和归档，仍按项目要求处理 |
 
-`status --pending` 包含运行中、待复查和仍需处理的异常任务。`attempts` 统计该任务的执行尝试次数。外部任务出现问题时，主会话可以用 `reject` 说明返工原因，或用 `close` 说明不再继续的原因。[查看完整收尾步骤](../skills/agent-workflow/references/verification.md)。
+`status --pending` 按工作树列出运行中、待复查和异常任务。根据编号打开对应报告，先核对任务书、退回原因和当前改动。执行器退出后，子进程可能仍在运行，确认现场前请勿重派。交接过期提示只针对当前工作树。
+
+查完整原因、运行检查和报告路径时用 `status --pending --json`。其中 `attempts` 统计该任务的执行尝试次数。外部任务出现问题时，主会话可以用 `reject` 说明返工原因，或用 `close` 说明不再继续的原因。[查看完整收尾步骤](../skills/agent-workflow/references/verification.md)。
 
 ### 需要额外审查时
 

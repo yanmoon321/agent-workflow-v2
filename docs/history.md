@@ -110,11 +110,13 @@ agent-workflow notes editor
 
 从 2.4.5 起，在 Git 仓库直接运行 `search` 或 `history` 即可阅读已有记录。两者无需初始化，默认只查仓库内的资料。要写入工作记录、模块索引或笔记，先按项目约定接入 agent-workflow。
 
-需要补查本机知识时才加 `--comet`，可以把功能和已知路径一起放进问题，减少同名结果。
+需要补查本机知识时加 `--comet`。例如编辑器和附件上传都涉及缓存，已经定位到编辑器时，可用项目相对路径缩小范围。
 
 ```sh
-agent-workflow search --comet "历史 自动保存 src/editor.ts"
+agent-workflow search --comet "自动保存" --path src/editor.ts
 ```
+
+只在明确阶段或操作时补充 `--phase` 或 `--operation`。这些参数交给 Comet 判断适用范围。跨模块追溯、文件改名或没有命中时，可以去掉路径再查。不要将未命中当作没有历史依据。
 
 深查调用随包的 Comet，可能刷新本机索引，最多显示三条来源和摘要。没有 `.comet/config.yaml` 时沿用官方本地默认值。有配置文件时，只有明确设置 `knowledge.provider: local` 才会执行。远程、未知或异常配置不会自动切换。官方命令 `agent-workflow knowledge` 则沿用 Comet 自己的配置。
 
@@ -126,6 +128,14 @@ agent-workflow search --comet "历史 自动保存 src/editor.ts"
 | 本机的结构化事实、依赖或拓扑 | 用官方 `knowledge record`，更新时沿用原 `model-` 标识 |
 
 本机记录不会随 Git 共享。深查发现结构化记录引用的适用文件已缺失时会标出原位置。文件仍在也可能发生语义变化，复用前请核对源码和依据。可用 `agent-workflow knowledge get . --id model-editor-save --json` 查看指定记录的诊断，把示例 ID 换成已有标识。
+
+### 长任务如何避免重复阅读
+
+普通任务一般只需检索一次。长任务中，若同一助手已经读过相关资料，之后有知识更新，可按[长任务指引](../skills/agent-workflow/references/handoff.md#长任务按需取上下文)请求增量。更换助手、压缩上下文或重新接手时，请重新获取快照。即使没有新增内容，查询也要花时间，无需定时执行。
+
+官方 `comet task` 使用 Comet 配置的知识和记忆来源，可能带上项目级索引。仅允许查本机项目知识时用上面的 `search --comet`。两种查询都无需为普通任务创建变更。
+
+### 将已有记录纳入 Comet 检索
 
 如果希望 Comet 也能搜到普通历史与工程笔记，确认团队同意更改检索范围后，在 `knowledge.provider: local` 的项目中运行一次 `agent-workflow index connect-comet`。该命令向 `knowledge.local.include` 补入两条 Markdown 路径，与 Comet Desktop 的“项目知识文档”共用同一份配置，可能调整 YAML 排版。任务书、交接和模块 JSON 不在新增范围内。安装、升级、卸载不会代你执行。取消连接时只移除新增项。
 

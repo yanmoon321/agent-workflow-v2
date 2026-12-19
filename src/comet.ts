@@ -72,16 +72,20 @@ export function archives(r: Repo) {
 }
 
 // Only the explicit deep lookup crosses the public Comet CLI boundary.
-export function searchLocal(r: Repo, task: string): { source: string; content: string }[] {
+export type KnowledgeScope = { path?: string; phase?: string; operation?: string }
+export function searchLocal(r: Repo, task: string, scope: KnowledgeScope): { source: string; content: string }[] {
   // Comet defaults to local without a project file. An existing file must opt into local explicitly.
   const project = projectConfig(r)
   if (project !== null && project.knowledge?.provider !== 'local')
     throw Error('深查仅使用本地 Comet，请核对 knowledge.provider 或直接查项目文档。')
-  const result = spawnSync(
-    process.execPath,
-    [cometBin, 'knowledge', 'query', '.', '--task', task, '--json'],
-    { cwd: r.root, encoding: 'utf8', windowsHide: true, timeout: 10000, maxBuffer: 1024 * 1024 },
-  )
+  const args = [cometBin, 'knowledge', 'query', '.', '--task', task, '--json']
+  for (const key of ['path', 'phase', 'operation'] as const) {
+    const value = scope[key]
+    if (value) args.push('--' + key, value)
+  }
+  const result = spawnSync(process.execPath, args, {
+    cwd: r.root, encoding: 'utf8', windowsHide: true, timeout: 10000, maxBuffer: 1024 * 1024,
+  })
   if (result.status !== 0 || result.error) throw Error('Comet 深查未完成，请核对本地配置并直接查项目文档。')
   const response = JSON.parse(result.stdout)
   const rows: unknown = response.result?.results

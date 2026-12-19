@@ -55,6 +55,61 @@ function project(t) {
   return { tmp, root, f, r, call, aw, boot }
 }
 
+test('未结摘要按工作树保留风险、复查和退回依据，启动只提示最近一项', (t) => {
+  const { root, f, r, aw, call } = project(t)
+  assert.match(aw('status', '--pending'), /没有匹配/)
+  assert.equal(fs.existsSync(f('.agent-workflow')), false)
+  aw('init', '--host', 'codex')
+  const handoff = f('docs/HANDOFF.md')
+  save(handoff, 'handoff')
+  fs.utimesSync(handoff, 1000, 1000)
+  let seq = 0
+  function add(status, extra = {}) {
+    const id = randomUUID()
+    const start = new Date(1700000000000 + seq++ * 1000).toISOString()
+    put(r, { id, start, root, role: 'build', task: 'draft.md', provider: 'codex', status, ...extra })
+    return id
+  }
+  const first = add('review', { requireReview: true })
+  const other = path.join(root, 'another')
+  const lost = add('running', { root: other, pid: 2147483647, child: process.pid })
+  const denied = add('rejected', { reason: '缺少乱序回包验证', parent: first, role: 'review' })
+  const failed = add('failed', { root: other, error: '超时\n' + '细节'.repeat(200) })
+  const old = add('cancelled', { binding: { change: 'legacy-id' } })
+  const closed = add('closed')
+  const interrupted = add('running', { pid: 2147483647, warning: '需要复核' })
+  const boot = call(['hook', '--host', 'codex'], json({ cwd: root, hook_event_name: 'SessionStart' }))
+  assert.match(boot, /status --pending/)
+  assert.doesNotMatch(boot, /status --pending --json/)
+  assert.ok(boot.includes(interrupted) && !boot.includes(first))
+  const list = aw('status', '--pending')
+  const row = (id) => list.split('\n').find((s) => s.startsWith(id))
+  assert.equal(list.match(/^工作树 /gm).length, 2)
+  assert.equal(list.match(/^报告 /gm).length, 1)
+  assert.equal(row(closed), undefined)
+  assert.match(row(first), /review.*draft\.md.*独立复查.*复验.*交接记录可能过期/)
+  assert.match(row(lost), /子进程仍在运行，勿重派/)
+  assert.doesNotMatch(row(lost), /retry|交接记录可能过期/)
+  assert.ok(row(denied).includes(first))
+  assert.match(row(denied), /缺少乱序回包验证/)
+  assert.match(row(failed), /超时.*详见 --json/)
+  assert.match(row(old), /旧版任务 legacy-id/)
+  assert.doesNotMatch(row(old), /重派/)
+  assert.match(row(interrupted), /interrupted.*需要复核.*核对现场/)
+  assert.match(aw('status', '--active'), /缺少乱序回包验证/)
+  const raw = () => JSON.parse(aw('status', '--pending', '--json'))
+  const { jobs } = raw()
+  assert.equal(jobs.find((j) => j.id === lost).recovery, 'worker-exited-child-running')
+  assert.equal(jobs.find((j) => j.id === failed).error, '超时\n' + '细节'.repeat(200))
+  assert.equal(JSON.parse(aw('status', '--pending', '--recent', '1', '--json')).jobs[0].id, interrupted)
+  const damaged = randomUUID()
+  save(record(r, damaged), '{')
+  assert.deepEqual(raw().invalidRecords, [damaged])
+  const partial = spawnSync(process.execPath, [cli, 'status', '--pending'], { cwd: root, encoding: 'utf8' })
+  assert.match(partial.stderr, new RegExp(damaged))
+  assert.ok(partial.stdout.includes(first))
+})
+
 function invoker(h, config, call) {
   const groups = h === 'agy' ? config['agent-workflow'] : config.hooks
   return (start, worker = false, child = false, tool = 'write_file') => {

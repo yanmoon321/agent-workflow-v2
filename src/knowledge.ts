@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { parseArgs } from 'node:util'
 import { workerId } from './actor.js'
 import { body } from './docs.js'
 import { connectLocal } from './comet.js'
@@ -18,7 +19,7 @@ import {
   type Edit,
 } from './catalog.js'
 import { readCatalog, migrateIndex } from './catalog-migration.js'
-import { lookup, affected, checkPaths, changeIndex, retireIndex } from './module-index.js'
+import { codePath, lookup, affected, checkPaths, changeIndex, retireIndex } from './module-index.js'
 import { syncIndex } from './index-sync.js'
 import { history, search } from './history.js'
 
@@ -247,9 +248,34 @@ export function setNote(r: Repo, c: Config, args: string[]) {
 }
 
 export function recall(r: Repo, args: string[]) {
-  const terms = args.filter((s) => s !== '--comet' && s !== '--deep')
-  if (terms.length !== 1 || args.length > 2) throw Error('search [--comet] 路径或关键词')
-  return search(r, field(terms[0], 160), args.length === 2)
+  const { values, positionals, tokens } = parseArgs({
+    args,
+    allowPositionals: true,
+    tokens: true,
+    options: {
+      comet: { type: 'boolean' },
+      deep: { type: 'boolean' },
+      path: { type: 'string' },
+      phase: { type: 'string' },
+      operation: { type: 'string' },
+    },
+  })
+  const { comet, deep, path, phase, operation } = values
+  const flags = tokens.filter((t) => t.kind === 'option')
+  if (
+    positionals.length !== 1 ||
+    (deep && comet) ||
+    flags.length !== Object.keys(values).length ||
+    (flags.length && !comet && !deep)
+  )
+    throw Error('search 路径或关键词，限定范围请用 --comet，可加 --path、--phase、--operation 各一次')
+  const query = field(positionals[0], 160)
+  if (!comet && !deep) return search(r, query)
+  return search(r, query, {
+    path: path === undefined ? undefined : codePath(r, field(path, 1024).replaceAll('\\', '/')),
+    phase: phase === undefined ? undefined : field(phase, 64),
+    operation: operation === undefined ? undefined : field(operation, 64),
+  })
 }
 
 function manageIndex(r: Repo, args: string[]) {

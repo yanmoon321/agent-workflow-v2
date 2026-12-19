@@ -1,7 +1,7 @@
 import { config } from './config.js'
 import { workerId, childSession } from './actor.js'
 import { handoffHint } from './handoff.js'
-import { active, byStart, displayedStatus, jobs, pending as isPending } from './jobs.js'
+import { active, byStart, jobs, pending as isPending } from './jobs.js'
 import { hook } from './document-session.js'
 import { launchError } from './native.js'
 import { type Host } from './host-context.js'
@@ -16,14 +16,11 @@ import { rolePolicy } from './roles.js'
 import { detected } from './providers.js'
 
 export const workerRule = '你是执行者，只执行收到的任务书，跳过主会话的接手、接入与派发步骤。'
-export function briefing(r: Repo, c: Config) {
+export function briefing(r: Repo, c: Config, includePending = true) {
   const route = rolePolicy(c, 'build').platform
   const available = detected(r.state)
-  const current = jobs(r).filter((j) => j.root === r.root && isPending(j))
-  const pending = current
-    .sort(byStart)
-    .slice(-6)
-    .map((j) => j.id + ' ' + j.role + ' ' + displayedStatus(j))
+  const current = includePending ? jobs(r).filter((j) => j.root === r.root && isPending(j)) : []
+  const newest = current.sort(byStart).at(-1)
   return [
     r.host ? rule.replaceAll('<当前平台>', r.host) : rule,
     r.host ? 'run、retry、config 带 --host ' + r.host + '，仅临时指定用 --platform。' : '',
@@ -31,8 +28,8 @@ export function briefing(r: Repo, c: Config) {
     '按需读 agent-workflow 技能。',
     '可用外部 CLI ' + (available.join(', ') || '未发现') + '。build 执行平台 ' + route + '。',
     ...(process.platform === 'win32' ? ['Windows 命令可用 agent-workflow.cmd。'] : []),
-    current.length
-      ? '先查 agent-workflow status --pending --json，避免重复派发。最近未结任务 ' + pending.join('，')
+    newest
+      ? '本工作树未结 ' + current.length + ' 项，最近 ' + newest.id + '。先查 agent-workflow status --pending，避免重复派发。'
       : '',
   ]
     .filter(Boolean)

@@ -130,6 +130,68 @@ test('普通项目按需复用官方本机事实，深查保留来源且无需�
   }
 })
 
+test('本机深查把已知范围交给 Comet，路径失配不自动扩大查询', (t) => {
+  const { cwd, aw, git, call } = fixture(t)
+  git('init', '-q')
+  for (const file of ['editor.ts', 'upload.ts']) {
+    fs.writeFileSync(path.join(cwd, file), 'export {}')
+    aw('knowledge', 'remember', '.', '--title', 'DraftCache ' + file, '--text', 'DraftCache for ' + file,
+      '--paths', file, '--evidence', file, '--json')
+  }
+  const wide = aw('search', '--comet', 'DraftCache')
+  assert.match(wide, /editor\.ts/)
+  assert.match(wide, /upload\.ts/)
+  const narrow = aw('search', 'DraftCache', '--comet', '--path', './editor.ts', '--phase', 'build', '--operation', 'edit')
+  assert.match(narrow, /editor\.ts/)
+  assert.doesNotMatch(narrow, /upload\.ts/)
+  const legacy = aw('recall', '--deep', 'DraftCache', '--path', 'upload.ts')
+  assert.match(legacy, /upload\.ts/)
+  assert.doesNotMatch(legacy, /editor\.ts/)
+  assert.match(aw('search', '--comet', 'DraftCache', '--path', 'missing.ts'), /去掉 --path/)
+  for (const flags of [
+    ['--path', 'editor.ts'], ['--comet', '--path', '../file'], ['--comet', '--path', '.git/config'],
+    ['--comet', '--path', 'editor.ts', '--path', 'upload.ts'], ['--comet', '--operation'],
+    ['--comet', '--phase', ''], ['--comet', '--path', '*.ts'], ['--comet', '--unknown'],
+  ]) {
+    const out = call(process.execPath, cli, 'search', 'DraftCache', ...flags)
+    assert.notEqual(out.status, 0, flags.join(' '))
+    assert.equal(out.stdout, '')
+  }
+  fs.mkdirSync(path.join(cwd, '.comet'))
+  fs.writeFileSync(path.join(cwd, '.comet/config.yaml'), 'knowledge: {provider: remote}\n')
+  const denied = call(process.execPath, cli, 'search', '--comet', 'DraftCache', '--path', 'editor.ts')
+  assert.notEqual(denied.status, 0)
+  assert.match(denied.stderr, /仅使用本地/)
+})
+
+test('普通项目按需用官方上下文，重复、换人、恢复和更新均遵循会话边界', (t) => {
+  const { cwd, aw, git } = fixture(t)
+  git('init', '-q')
+  fs.writeFileSync(path.join(cwd, 'editor.ts'), 'export {}')
+  const guide = fs.readFileSync(new URL('../skills/agent-workflow/references/handoff.md', import.meta.url), 'utf8')
+  assert.match(guide, /comet task .*--session .*--context-mode snapshot .*--context-budget/)
+  assert.match(guide, /incremental/)
+  const remember = (text) => aw('knowledge', 'remember', '.', '--title', 'DraftCache editor',
+    '--text', 'DraftCache ' + text, '--paths', 'editor.ts', '--evidence', 'editor.ts', '--json')
+  const context = (mode, session = 'reader1') =>
+    aw('comet', 'task', '.', '--task', 'DraftCache', '--path', 'editor.ts', '--session', session,
+      '--context-mode', mode, '--context-budget', '4000')
+  remember('EditorFact823')
+  const before = git('status', '--porcelain')
+  assert.match(context('snapshot'), /EditorFact823/)
+  assert.equal(context('incremental'), '')
+  assert.match(context('incremental', 'reader2'), /EditorFact823/)
+  assert.match(context('snapshot'), /EditorFact823/)
+  remember('NewFact659')
+  const change = context('incremental')
+  assert.match(change, /NewFact659/)
+  assert.doesNotMatch(change, /EditorFact823/)
+  assert.equal(context('incremental'), '')
+  assert.equal(git('status', '--porcelain'), before)
+  for (const name of ['.agent-workflow', '.comet', 'docs/comet', 'openspec'])
+    assert.equal(fs.existsSync(path.join(cwd, name)), false, name)
+})
+
 test('Eval 只收集当前技能，独立于项目任务与变更', (t) => {
   const { cwd, aw } = fixture(t)
   const skill = path.join(cwd, 'agent-workflow')

@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { archives, searchLocal } from './comet.js'
+import { archives, searchLocal, type KnowledgeScope } from './comet.js'
 import { body } from './docs.js'
 import { heading, logDir, noteDirs } from './catalog.js'
 import { context, rank, type MatchedModule } from './relevance.js'
@@ -136,12 +136,13 @@ function describe(r: Repo, { m, feature }: MatchedModule) {
   const paths = [target, m.refs?.[0], m.note].filter(Boolean).join(' ')
   return limit('模块（核对现状）' + heading(m) + ' ' + paths, 187) + (hint ? ' ' + hint : '')
 }
-export function search(r: Repo, query: string, deep: boolean) {
-  if (deep) {
-    const rows = searchLocal(r, query).map(
+export function search(r: Repo, query: string, scope?: KnowledgeScope) {
+  if (scope) {
+    const rows = searchLocal(r, query, scope).map(
       ({ source, content }) => limit(source, 130) + '　' + compact(content, 180),
     )
-    console.log(limit(rows.join('\n') || '未命中，请核对知识来源及本地文件。', 1000))
+    const miss = scope.path ? '当前路径未命中，确认路径或去掉 --path 再查。' : '未命中，请核对知识来源及本地文件。'
+    console.log(limit(rows.join('\n') || miss, 1000))
     return
   }
   const { score, current } = context(r, query)

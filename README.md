@@ -10,7 +10,7 @@
 例如，编辑器连续保存时偶尔丢失最后一次修改。你可以让 Claude Code 复现并修复问题，由 Codex 独立审查。即使更换会话，也可以根据执行报告和交接记录继续验证尚未覆盖的弱网场景。
 
 [![Windows 和 Linux 测试](https://github.com/yanmoon321/agent-workflow-v2/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yanmoon321/agent-workflow-v2/actions/workflows/ci.yml)
-[快速开始](#快速开始) · [日常用法](#日常用法) · [下载 v2.4.5](https://github.com/yanmoon321/agent-workflow-v2/releases/tag/v2.4.5) · [升级指南](docs/upgrade.md)
+[快速开始](#快速开始) · [日常用法](#日常用法) · [下载 v2.4.6](https://github.com/yanmoon321/agent-workflow-v2/releases/tag/v2.4.6) · [升级指南](docs/upgrade.md)
 
 ## 快速开始
 
@@ -39,21 +39,21 @@ https://github.com/yanmoon321/agent-workflow-v2
 
 已经在用旧版？先按[升级指南](docs/upgrade.md)检查未完成的任务。本机已有独立安装的 Comet 时，请先[检查命令路径](docs/upgrade.md#已有独立的-comet)，避免覆盖原有程序。
 
-下载 [agent-workflow-2.4.5.tgz](https://github.com/yanmoon321/agent-workflow-v2/releases/download/v2.4.5/agent-workflow-2.4.5.tgz)，与[校验文件](https://github.com/yanmoon321/agent-workflow-v2/releases/download/v2.4.5/SHA256SUMS.txt)核对后，在下载目录直接安装，无需解压。
+下载 [agent-workflow-2.4.6.tgz](https://github.com/yanmoon321/agent-workflow-v2/releases/download/v2.4.6/agent-workflow-2.4.6.tgz)，与[校验文件](https://github.com/yanmoon321/agent-workflow-v2/releases/download/v2.4.6/SHA256SUMS.txt)核对后，在下载目录直接安装，无需解压。
 
 ```sh
-npm install --global --offline --ignore-scripts ./agent-workflow-2.4.5.tgz
+npm install --global --offline --ignore-scripts ./agent-workflow-2.4.6.tgz
 agent-workflow --version
 ```
 
-版本应显示 `2.4.5`。进入要开发的 Git 仓库根目录，执行以下命令。使用 Codex 时将两处 `claude` 换成 `codex`。
+版本应显示 `2.4.6`。进入要开发的 Git 仓库根目录，执行以下命令。使用 Codex 时将两处 `claude` 换成 `codex`。
 
 ```sh
 agent-workflow init --host claude
-agent-workflow status --pending --host claude --json
+agent-workflow status --pending --host claude
 ```
 
-首次接入会写入项目指引、技能、配置和平台钩子。用 `git status --short` 查看变化。新项目通常会看到 `host.state` 为 `installed`、`total` 为 `0`，表示项目已接入，当前没有待处理的外部任务。
+首次接入会写入项目指引、技能、配置和平台钩子。用 `git status --short` 查看变化。新项目通常会看到接入状态为 `installed`，随后显示“没有匹配的任务”，表示当前没有待处理的外部任务。
 
 </details>
 
@@ -103,10 +103,13 @@ agent-workflow status --pending --host claude --json
 **接手意外中断的长程任务**
 
 ```text
-上次验证自动保存时会话中断了。请查看未完成的任务、执行报告和当前代码改动。
-如果测试还在运行，继续跟踪。已有结果的先复查，确认进程已停止后再重派中断的任务。
+上次验证自动保存时会话中断了。请接着上次的进度，核对当前代码改动。
+先看未结任务摘要，按需打开报告。测试还在运行就继续跟踪，已有结果的先复查。
+确认进程已停止后，再判断中断的任务是否需要重派。
 最后告诉我哪些场景已经通过，哪些仍需验证。
 ```
+
+遇到需要反复查阅资料的长任务，助手可以[按需获取更新的上下文](docs/history.md#长任务如何避免重复阅读)。换人接手或上下文被压缩后，先重新读取相关资料。
 
 ## 我需要 Comet 吗？
 
@@ -123,7 +126,7 @@ agent-workflow status --pending --host claude --json
 
 ```text
 请只读查一下离线草稿为什么采用当前的冲突处理方式。先找项目里的历史记录和归档，
-如果证据不足，再查 Comet 本机知识。列出依据和当前代码位置，不要创建变更。
+如果证据不足，再按查到的代码路径补查 Comet 本机知识。列出依据和当前代码位置，不要创建变更。
 ```
 
 启用 Comet 的 Supervisor 后，由它管理同一变更下的子任务、依赖和恢复。主会话按官方进度接手，避免重复派发。

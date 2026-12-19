@@ -39,7 +39,7 @@ export function affected(r: Repo, all: Entry[]) {
 export function checkPaths(r: Repo, paths: string[]) {
   for (const p of paths) if (!fs.existsSync(file(r.root, p))) throw Error('找不到索引路径 ' + p)
 }
-function relative(r: Repo, p: string) {
+export function codePath(r: Repo, p: string) {
   if (!p?.trim() || /[\x60*?<>|:#\x00-\x1f]/.test(p) || p.split(/[\\/]/).includes('..'))
     throw Error('请列出实际代码路径')
   return path.relative(r.root, file(r.root, p)).split(path.sep).join('/')
@@ -77,7 +77,7 @@ function updateEntry(r: Repo, m: Module, op: string, raw: string, src?: string) 
   }
   const [p, symbol, ...extra] = (src ?? '').split('#')
   if (extra.length) throw Error('入口用 文件 或 文件#符号')
-  const f = relative(r, p)
+  const f = codePath(r, p)
   if (!fs.statSync(file(r.root, f)).isFile()) throw Error('入口需要文件')
   const name = display ?? current?.name ?? key
   if (display !== undefined && current && current.key !== key) throw Error('功能名称已被其他标识使用')
@@ -117,7 +117,7 @@ export function changeIndex(
         patch[k] = []
       } else {
         if (patch[k]?.length === 0) throw Error('不能同时清除并设置路径')
-        const f = relative(r, item)
+        const f = codePath(r, item)
         if (k === 'refs' && !/\.md$/i.test(f)) throw Error('依据应指向项目 Markdown 文档')
         ;(patch[k] ??= []).push(f)
       }
@@ -126,7 +126,7 @@ export function changeIndex(
       if (seen.has(key)) throw Error('需要唯一功能名')
       seen.add(key)
     } else if (arg.startsWith('--')) throw Error('未知索引参数 ' + arg)
-    else patch.sources.push(relative(r, arg))
+    else patch.sources.push(codePath(r, arg))
   }
   if (patch.sources.length) m.sources = [...new Set(patch.sources)]
   if (!m.sources.length) throw Error('新模块需要代码路径')

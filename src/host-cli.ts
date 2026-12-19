@@ -5,7 +5,7 @@ import { hasConfig } from './yaml-config.js'
 import { latest, prepare } from './handoff.js'
 import { checkTask } from './policy.js'
 import { outstanding } from './jobs.js'
-import { status, overview } from './job-query.js'
+import { overview } from './job-query.js'
 import { transition } from './lifecycle.js'
 import { official } from './comet.js'
 import { settings } from './settings.js'
@@ -79,7 +79,7 @@ export async function hostCommand(action: string, args: string[]) {
     if (ensure) {
       if (workerId()) throw Error('执行者不管理项目接入')
       args.push('--pending')
-      extra.instructions = briefing(r, config(r))
+      extra.instructions = briefing(r, config(r), args.includes('--json'))
     }
     if (h || ensure) {
       extra.host = h
@@ -92,7 +92,6 @@ export async function hostCommand(action: string, args: string[]) {
         if (ensure) console.log(extra.instructions)
       }
     }
-    if (!args.some((v) => ['--json', '--pending', '--recent'].includes(v))) status(r, config(r))
     return overview(r, args.includes('--json'), args, extra)
   }
   if (action === 'wait') return inspectJob(r, args[0])

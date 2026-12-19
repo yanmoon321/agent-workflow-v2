@@ -13,12 +13,12 @@ Comet 遵循官方技能，Supervisor 接管的任务不重复派发。
 
 用户指令和项目权限优先。执行者只处理收到的任务书，返回改动、实测、证据和缺口。以下仅供主会话使用。
 
-无启动提示时，只读接手用 `agent-workflow status --pending --json`，首次获准开发用 `agent-workflow ensure --host <当前平台> --json`。先接手未结任务。Comet 变更从官方状态恢复，用户验收和归档遵循官方技能。
+无启动提示时，只读接手用 `agent-workflow status --pending`，首次获准开发用 `agent-workflow ensure --host <当前平台>`。先核对未结任务，详情加 `--json`。Comet 变更从官方状态恢复，用户验收和归档遵循官方技能。
 
 只读当前操作需要的说明。下列命令均用 `agent-workflow`。
 
 - [安排开发](references/dispatch.md) 选择直做、派发或扩围，明确职责和依赖。
 - [复验外部任务](references/verification.md) 查报告、返工、恢复中断或关闭任务。
 - [配置角色和平台](references/configuration.md) 按需核对模型、档位和备用平台。
-- [复用项目知识](references/knowledge.md) 回顾或改关键模块前查 `search`。普通实质需求复验完成后用 `history add` 留档一次，Comet 沿用官方归档。关键入口改变时核对索引。
+- [复用项目知识](references/knowledge.md) 回顾或改关键模块前查 `search`。长任务按需复用上下文。普通实质需求复验完成后用 `history add` 留档一次，Comet 沿用官方归档。关键入口改变时核对索引。
 - [交接](references/handoff.md) 用户要求交接或接手时使用。
