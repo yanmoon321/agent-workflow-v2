@@ -1,0 +1,117 @@
+import { test } from 'node:test'
+import { strict as assert } from 'node:assert'
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import { spawnSync } from 'node:child_process'
+import { cli } from '../dist/core.js'
+import { cometBin } from '../dist/comet.js'
+
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dispatch-project-'))
+  const home = path.join(dir, 'home'), cwd = path.join(dir, 'repo')
+  for (const d of [home, cwd]) fs.mkdirSync(d)
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }))
+  const env = {
+    ...process.env, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home,
+    CODEX_HOME: path.join(home, '.codex'), XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home,
+    COMET_DATA_DIR: path.join(home, '.comet'), COMET_TELEMETRY_DISABLED: '1',
+    COMET_DAEMON: 'off', COMET_TASK: '', GIT_CONFIG_GLOBAL: path.join(home, 'gitconfig'),
+    GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: '0', GIT_TERMINAL_PROMPT: '0',
+  }
+  // These tests intentionally exercise host-neutral installation, even inside an AI shell.
+  for (const key of Object.keys(env)) {
+    if (/^(AGENT_WORKFLOW_|CODEX_SESSION_ID|CODEX_THREAD_ID|CLAUDECODE|CLAUDE_CODE_SESSION_ID|AGY_SESSION_ID|ANTIGRAVITY_SESSION_ID|GEMINI_CLI|GEMINI_SESSION_ID|COPILOT_SESSION_ID|CURSOR_AGENT|CURSOR_TRACE_ID|KIRO_SESSION_ID|QWEN_CODE_SESSION_ID|OPENCODE)/i.test(key)) delete env[key]
+  }
+  function call(program, ...args) {
+    const { status, stdout, stderr, error } = spawnSync(program, args, {
+      cwd, env, windowsHide: true, encoding: 'utf8', timeout: 90000, maxBuffer: 8 * 1024 * 1024,
+    })
+    if (error) throw error
+    return { status, stdout, stderr }
+  }
+  const ok = result => {
+    assert.equal(result.status, 0, result.stderr)
+    return result.stdout.trim()
+  }
+  return {
+    dir, cwd, call, ok, git: (...args) => ok(call('git', ...args)),
+    aw: (...args) => ok(call(process.execPath, cli, ...args)),
+    comet: (...args) => ok(call(process.execPath, cometBin, ...args)),
+  }
+}
+
+test('安装包直接注册官方 bin，兼容入口保留参数、输出与错误码', t => {
+  const { call, cwd, git, aw, comet } = fixture(t)
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url)))
+  assert.equal(path.resolve(import.meta.dirname, '..', pkg.bin.comet), cometBin)
+  for (const args of [['--version'], ['--help'], ['native', '--help'], ['--invalid-dispatch-test']]) {
+    const direct = call(process.execPath, cometBin, ...args)
+    assert.deepEqual(call(process.execPath, cli, 'comet', ...args), direct)
+    if (args[0].includes('invalid')) assert.notEqual(direct.status, 0)
+  }
+  git('init', '-q')
+  assert.ok(aw('init', '--comet', '--', '--help').endsWith(comet('init', '--help')))
+  assert.equal(fs.existsSync(path.join(cwd, '.comet')), false)
+})
+
+test('派发安装、配置、更新和卸载保留官方文件及现有钩子', t => {
+  const { cwd, call, git, aw } = fixture(t)
+  git('init', '-q')
+  const files = { '.comet/config.yaml': 'native:\n  language: zh-CN\n', '.codex/hooks.json': '{"hooks":{}}\n' }
+  for (const [file, data] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true })
+    fs.writeFileSync(path.join(cwd, file), data)
+  }
+  for (const op of ['init', 'update', 'uninstall']) {
+    aw(op)
+    if (op === 'init') {
+      assert.equal('comet' in JSON.parse(aw('config', 'show', '--json')), false)
+      assert.notEqual(call(process.execPath, cli, 'config', 'set', 'native.language', 'en').status, 0)
+      assert.notEqual(call(process.execPath, cli, 'config', 'set', 'integrations.learning', 'on').status, 0)
+    }
+    for (const [file, data] of Object.entries(files)) assert.equal(fs.readFileSync(path.join(cwd, file), 'utf8'), data)
+  }
+})
+
+test('执行器声称成功时仍由主会话复核，退回、重派与收尾不推进已有官方变更', t => {
+  const { cwd, dir, git, aw, comet } = fixture(t)
+  git('init', '-q', '-b', 'main')
+  git('config', 'user.name', 'Fixture')
+  git('config', 'user.email', 'test@example.invalid')
+  git('config', 'commit.gpgsign', 'false')
+  aw('init')
+  const file = path.join(cwd, 'demo.txt')
+  const adapter = path.join(dir, 'adapter.json')
+  const agent = path.join(dir, 'agent.cjs')
+  fs.writeFileSync(agent, [
+    "const fs = require('node:fs')",
+    "const input = fs.readFileSync(0, 'utf8')",
+    "if (!input.includes('expected READY') || /AW_INPUT|AW_RESULT_TEMPLATE|private-note/.test(input)) process.exit(1)",
+    "if (input.includes('write again')) fs.writeFileSync('demo.txt', 'READY')",
+    "console.log('PASS')",
+  ].join('\n'))
+  fs.writeFileSync(adapter, JSON.stringify({ executable: process.execPath, args: [agent], readOnlyArgs: [] }))
+  aw('config', 'executor', adapter)
+  aw('config', 'set', 'defaults.primary', 'generic')
+  fs.writeFileSync(path.join(cwd, 'task.md'), 'A1 expected READY in demo.txt')
+  comet('native', 'init', '--json')
+  git('add', '.')
+  git('commit', '-qm', 'Fixture')
+  const name = 'dispatch-check'
+  comet('native', 'new', name, '--task', 'private-note', '--json')
+  const status = () => JSON.parse(comet('native', 'status', name, '--details', '--json')).data
+  const before = status()
+  const first = aw('run', 'build', 'task.md')
+  assert.match(aw('wait', first), /PASS/)
+  assert.equal(fs.existsSync(file), false)
+  assert.equal(JSON.parse(aw('status', '--json')).jobs[0].status, 'review')
+  aw('reject', first, 'missing file, write again')
+  const next = aw('retry', first)
+  assert.match(aw('wait', next), /PASS/)
+  assert.equal(fs.readFileSync(file, 'utf8'), 'READY')
+  aw('done', next, 'A1: checked full file content')
+  aw('close', next, 'report checked')
+  assert.equal(JSON.parse(aw('status', '--json')).redispatches, 1)
+  assert.deepEqual(status(), before)
+})

@@ -1,0 +1,142 @@
+# 执行平台与配置
+
+## 配置归属
+
+角色分工、执行平台和模型偏好由 `agent-workflow config` 管理。主会话选择符合要求的宿主内置子代理或本机 CLI，执行者按任务说明返回结果。
+
+工作流选择、项目知识、个人记忆和归档设置由 [Comet 官方工具](https://github.com/rpamis/comet) 管理。需要修改这些设置时，主会话先查阅项目里的 Comet 指引和对应命令的 `--help`。从旧版迁移时，原有的 `config set native.*` 和 `config set integrations.*` 已停用。
+
+## 如何看当前配置
+
+首次初始化显示实际角色分工表。主会话按工作内容选择角色，只有派发时才启动对应的子代理。主会话负责写任务书、核对结果和安排下一步。
+
+执行平台的选择顺序如下。
+
+1. 用户点名的当次平台，主会话用 `run --platform` 传递。
+2. 角色的 `platform`，其次是明确配置的 `defaults.platform`。
+3. 原生调用的 `auto` 使用当前宿主。外部派发的 `auto` 优先查找同平台 CLI，再查其他已安装的 CLI。未发现 CLI 仍可使用满足要求的原生工具。只有两种方式均不可用时，主会话才按实际条件重新判断。
+
+工作流通过本次调用的 `--host`、`AGENT_WORKFLOW_HOST` 或唯一宿主环境标记识别主会话，按此顺序取值。标记缺失或冲突时，主会话按会话指引在命令中携带自己的平台 ID。直接运行且缺少身份信息时使用原有发现顺序。不会把上次会话的平台写成项目默认值。
+
+例如 agy 会话运行 `agent-workflow run review tasks/api.md --host agy --platform claude --wait`，本次让 Claude 审查。省略 `--platform claude` 时按已有分工派发。即使主会话与子代理使用同一平台，主会话临时切换的模型和档位也不会自动传给子代理。
+
+主会话通过 `agent-workflow config show --host <当前平台> --json` 查看角色、覆盖来源和可用程序。执行时不传未指定的模型或档位，由该 CLI 在目标目录自行应用用户偏好、项目配置和登录状态。发现的模型不会自动写入项目，也不会自动选取列表第一项。
+
+### 按需查询模型
+
+下面的命令供主会话在用户问起时调用。只查一个执行平台用 `agent-workflow config show --models codex --json`，查全部时省略 codex。普通启动、派发和配置检查不会逐一启动这些程序。
+
+| 平台 | 运行的本地命令 | 模型信息来源 |
+| --- | --- | --- |
+| codex | codex exec | [本地 App Server](https://developers.openai.com/codex/app-server/) 的 config/read 与 model/list |
+| agy | agy -p | [当前模型](https://antigravity.google/docs/cli/commands/model/) 和 agy models |
+| claude | claude -p | [本机与项目配置](https://code.claude.com/docs/en/model-config)及环境变量提供的线索 |
+| gemini | gemini -p | gemini --acp |
+| opencode | opencode run | opencode acp，必要时用 opencode models 补充列表 |
+| copilot | copilot -p | copilot --acp --stdio |
+| kiro | kiro-cli chat --no-interactive | kiro-cli chat --list-models --format json |
+| cursor | cursor-agent 或可识别的 Cursor agent | models 命令 |
+| qwen | qwen -p | qwen --acp |
+
+`discovery` 返回 CLI 提供的当前值、目录和来源。`roles[].model` 与 `effort` 表示工作流显式设置，留空即继承。`effective` 汇总选中平台可获得的信息。查询不到的值留空，仍能正常派发。Claude Code 的配置仅作提示，组织策略或按模型保存的设置可能改变实际值。可见模型不代表已验证账户权限。
+
+[ACP](https://agentclientprotocol.com/protocol/v1/session-config-options) 查询只通过本机 CLI 的标准输入输出读取会话配置，不发送任务或模型推理请求。有些 CLI 会保存空会话。日常任务直接启动对应命令，保留本机权限。只读角色使用 CLI 支持的规划或工具限制、任务书和工作区变化检查。Kiro 沿用本机权限。工作区检查用于发现改动，无法替代操作系统隔离。
+
+## 派发配置的生效范围
+
+| 范围 | 操作 |
+| --- | --- |
+| 团队 | .agent-workflow/config.yaml 记录共享角色和项目策略。简短职责用 config role 添加。复杂规则可另写 .agent-workflow/roles/名称.md，项目说明优先于包内同名说明 |
+| 本机当前项目 | config set 和 config unset 管理主工作树下的 `.agent-workflow/runtime/local.yaml`。同仓库的关联工作树共用这份配置 |
+| 当前任务 | run 的 --platform 和 --model，只作用于这次派发 |
+
+本机自定义程序登记在同一目录的 `executor.json` 和 `executors.json`，任务记录、日志和报告放在 `runs/`，平台接入时间放在 `hosts/`。工作区验收只从差异比较中排除 `.agent-workflow/runtime/`。派发器不会改写项目的 Git 忽略规则。目录中可能有本机路径、任务内容和执行日志，提交范围由项目自行决定。
+
+升级已有项目时，主会话在旧派发结束后运行 `agent-workflow update`。首次升级会复制旧 Git 公共目录中已有的本机配置、执行平台、接入时间和派发记录，保留原件和新位置的同名文件。运行锁、临时确认和会话内提醒不沿用。遇到仍可验收的旧任务，程序先接回进度，推迟修改项目文件。主会话收尾后再次执行更新。若显式启用了 `--git-hooks`，Git 调用的钩子入口仍按 Git 约定安装。
+
+### 角色分工
+
+`defaults.platform` 和 `defaults.fallback` 只管默认执行平台和备用平台。新项目在 `roles` 中集中展示模型配置。以下是审查角色的默认值。
+
+~~~yaml
+roles:
+  review:
+    description: 独立审查与复验
+    readOnly: true
+    platform: null
+    model: ""
+    effort: ""
+    fallback: ""
+~~~
+
+| 字段 | 含义 |
+| --- | --- |
+| `platform` | 执行平台 ID。默认的 `null` 继承项目的执行平台 |
+| `fallback` | 备用平台 ID。留空或省略时继承项目备用，`null` 单独关闭。主备相同时不切换 |
+| `model`、`effort` | 模型和推理档位。留空时使用该执行平台的默认值。为团队填写平台专属模型时一并指定 `platform` |
+
+用户只需说清角色和偏好。例如“审查用 Claude，额度用完就换 Codex”，主会话将 `roles.review.platform` 设为 `claude`、`roles.review.fallback` 设为 `codex`，保留模型和档位为空。备用平台沿用自己的默认值。
+
+项目角色在 `.agent-workflow/config.yaml` 中定义，个人要求由 AI 使用 `config set roles.名称.字段 值` 修改，本机文件在主工作树的 `.agent-workflow/runtime/local.yaml`。两个 YAML 文件均带有编辑器 Schema 引用。本机通过命令设置的模型和档位会记录对应的执行平台，切换到其他 CLI 时不传入原参数。用户临时指定的模型仅用于本次派发。
+
+`agent-workflow update` 首次升级时识别旧的 `primary`、`executor`、`gpt` 和 JSON 配置，把旧平台的专属模型和档位迁入当前使用它的角色。旧配置若采用自动选择，这些角色同时保留该平台，避免换主会话后误传模型名。没有专属偏好的角色继续自动选择。原 JSON 保留供核对，生成 YAML 后只读取 YAML。旧 YAML 中的 `executor` 会原位迁移成 `platform`。旧命令中的 `--provider` 与 `config executor` 继续可用。尚未分配给角色的 CLI 不会自动绑定模型，切换备用平台时沿用该 CLI 自己的默认值。旧的 `providers.名称.model` 和 `providers.名称.effort` 写入命令会提示改用角色字段。
+
+切换角色或默认执行平台时，工作流会停止使用上一执行平台的角色模型和档位。共享配置保留不动。
+
+本机可调 defaults.platform、defaults.fallback、defaults.timeoutMinutes、defaults.capacityRetries、roles.名称.platform、roles.名称.fallback、roles.名称.model、roles.名称.effort、providers.平台.limit、preferences.stallMinutes、preferences.rethinkAfter。同名设置优先取本机值。删除本机键会恢复继承。容量忙暂时重试 2 次，空闲提示和返工提醒默认关闭。只有明确的额度故障且配置了备用平台，才尝试切换。重试前会比对工作区，已部分写入时交给主会话核对。
+
+### 内置派发和路径检查
+
+主会话负责写任务书。可写或权限未知的工具必须在启动消息单独一行引用 `任务书：.agent-workflow/tasks/名称.md`。角色默认 build，非默认角色在消息另起一行给出 `角色：角色名`，由启动 Hook 核对声明的角色。不能从自然语言自动认定角色。只读前缀、角色描述或自称只读都不能让通用工具免检。轻量调研仅对 Agy 内置 research 和 Claude 内置 Explore、Plan 支持内联简短指令。自定义覆盖、权限不明时请用正式任务书。权限由宿主执行。
+
+Agy、Codex、Claude 的项目 Hook 按启动工具名检查当前调用。其他宿主或未触发 Hook 时由主会话调用单份 `check-task`。没有内置派发状态表。内置子代理的结果由主会话通过宿主收取、复验；下文的进程编号、等待与回收适用于外部 CLI。
+
+主会话计划并行写时先显式执行 `agent-workflow check-task --parallel --group src/a test/a --group src/b`。每组是主会话划定的仓库相对路径，检查同名与目录包含关系。此命令不打开任何任务书，不跟踪实际写入，也不关联系统中的其他调用。串行和只读无需此检查。同工作区原生写入须有清晰的独立分工，混用外部写入时分开工作树或串行。
+
+## 运行检查和回收
+
+`defaults.timeoutMinutes` 省略或设为 `null` 时不限时。主动设为 1 到 1440 的整数时，按单次执行计时。升级会将旧项目 JSON 的 60 分钟默认值、旧 YAML 原样保留的 60 分钟模板行改为不限时。保留旧 JSON 备份、本机设置和其他自定义时限。
+
+每项外部派发从启动起每 20 分钟检查一次。最近一次结果保存在任务的 `lastCheck`，包括进程存活、运行时长、最近活动、空闲时间和日志位置。写入任务还对比工作区快照。没有新输出时保持运行。主会话用 `status --active --json` 查看。单项 `--wait`、并行等待和 `wait 编号` 将检查摘要写入标准错误，报告仍写入标准输出。能否在等待中调度主会话由宿主决定。
+
+每次执行使用独立的 `TEMP`、`TMP` 和 `TMPDIR`。成功、失败、取消和重试换平台时清理该次临时目录。Windows 使用独立作业对象，无法创建时给出警告。其他系统清理该次独立进程组。子代理负责清理自行转移到组外的资源，持久化成果和证据写到任务指定的交付位置。主会话单独启动需保留的服务。
+
+```shell
+agent-workflow config show --json
+agent-workflow config set defaults.platform agy
+agent-workflow config set roles.review.model MODEL_ID
+agent-workflow config unset roles.review.model
+agent-workflow config role database "核查迁移和回滚" --readonly
+```
+
+示例中的平台和模型需替换为本机可用值。配置了跨平台复查的项目需要给实际审查角色选择其他平台。可在共享配置的 preferences.crossReview 和 independentReview 填入受约束的实现角色名，分别要求关联其他平台的 review 和独立 final。默认无需第二个执行平台。
+
+写入任务默认在 8 个不同验收编号或 10 个范围条目时复核分工，允许超过。范围清单可用反引号引用路径，也可在列表中逐行列出文件。派发和 check-task 会合并统计任务书及其 Markdown 引用，拆分说明须在本份任务书中。只读派发跳过。举例见[主动派发](../templates/WORKFLOW.md#主动派发)。
+
+需要调整时让主会话设置 `guards.maxCriteria` 或 `guards.maxFiles`，例如 `agent-workflow config set guards.maxFiles 15`。设为 `null` 单独关闭，`config unset` 恢复项目配置。上下文检查 `guards.subagentContextTokens` 默认关闭，依赖宿主提供 token 计数。
+
+### 可选的分工
+
+用 `agent-workflow config role api "维护接口与数据契约"` 增加角色。派发时用 `agent-workflow run api tasks/api.md`。只有用户提出具体的模型偏好时才写入 `roles.api.model`。
+
+### agy
+
+写入任务默认沿用本机 agy 的模式，保留 --sandbox。只读任务固定使用 --mode plan。希望在这个项目显式指定写入模式时，使用 `config set providers.agy.mode auto` 或 `config set providers.agy.mode accept-edits`。使用 `config unset providers.agy.mode` 恢复继承。accept-edits 可自动允许文件编辑，执行终端命令仍受 agy 的权限设置约束。参见 [agy 执行模式](https://antigravity.google/docs/cli/modes/)。
+
+## 本机自定义程序
+
+用户需要接入其他程序时，主会话用 `agent-workflow config platform 名称 本机文件.json` 注册。可同时注册多个名称，沿用 `roles.角色.platform` 选择。旧的 `config platform 本机文件.json` 仍注册为 generic。支持 ACP 的程序可以提供 `acpArgs` 数组，查询时用该数组替换常规 args。执行平台在目标工作树以独立进程启动，从 stdin 读任务，向 stdout 写最终报告，在 stderr 写日志。命令只接受绝对可执行文件路径和参数数组。Windows 可选 node.exe 加脚本完整路径。
+
+```json
+{
+  "executable": "/absolute/path/to/program",
+  "args": ["run"],
+  "readOnlyArgs": ["--read-only"],
+  "modelArgs": ["--model", "{value}"],
+  "effortArgs": ["--effort", "{value}"]
+}
+```
+
+只声明程序实际支持的参数。省略 readOnlyArgs 时不能派只读任务。仅当程序自身已经保证只读时才可声明空数组。通用适配器提供进程参数和执行后的工作区变化检查，操作系统隔离取决于所选程序。不要将密钥写到参数、项目配置或任务书中。只对可信项目启用自定义 Git 检查和钩子。
+
+执行平台通过标准输出返回报告。主会话按任务书核对实际结果。

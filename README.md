@@ -1,0 +1,94 @@
+# agent-workflow
+
+agent-workflow 将 Git 项目中的任务按角色派给本机已安装的 AI 命令行工具。安装包同时提供 [Comet 官方 CLI](https://github.com/rpamis/comet) 和 `agent-workflow`，两个命令可以配合使用，也可以独立运行。
+
+## 如何协作
+
+| 谁来做 | 负责什么 |
+| --- | --- |
+| Comet | 管理需求、规格、流程状态、复验和归档。用 `comet status` 查看变更进度 |
+| 主会话 | 按官方指引推进工作。对能独立交付的实现主动编写任务书并派发，收到报告后核对改动和证据，决定下一步 |
+| `agent-workflow` | 按角色启动本机 CLI，跟踪运行状态、收集报告、支持退回重派。用 `agent-workflow status --active --json` 查找待处理的派发 |
+
+在对话中可以这样安排任务。
+
+> 用 Comet 跟进这个需求，把接口实现和只读审查分开。请核对测试结果和实际改动，再决定是否需要返工。
+
+执行者按任务书交回结果。主会话核实证据后，按 Comet 当前步骤的要求继续。收取派发报告不会自动推进 Comet 流程。
+
+外部 CLI 长任务默认不限时。每 20 分钟检查一次进程和最近活动，由主会话判断是否需要介入。派发结束后自动回收本次执行的临时进程和专用临时目录，保留任务书、报告和日志。需要持续运行的预览服务由主会话启动。详见[长任务与收尾](templates/WORKFLOW.md#长任务与收尾)。
+
+## 会话交接与本机记录
+
+普通任务和 Comet 任务都可以直接告诉主会话“写一份交接”。主会话执行 `agent-workflow handoff "订单去重"`，补全进度、现场、决策、证据与下一步，运行 `agent-workflow validate handoff`，然后附上可复制的新会话提示词。执行 `agent-workflow handoff` 可再次读取最近一份交接的提示词。
+
+新项目默认写入 `docs/handoff/HANDOFF_YYYYMMDD_HHmm_短题.md`。同一分钟同名会自动加序号。设置过 Comet 的 `native.artifact_root` 时，沿用该文档根目录下的 `handoff/`。派发器的 `documents.handoffDir` 可单独指定目录。旧项目已有的固定文件配置继续生效，改用按时间分档时由主会话把 `.agent-workflow/config.yaml` 的 `documents.handoff` 设为 `"auto"`。
+
+项目规则和角色在 `.agent-workflow/`，本机配置和派发记录在主工作树的 `.agent-workflow/runtime/`。派发器保留项目现有 Git 忽略规则。升级和各文件的用途见[派发配置](docs/integrations.md#派发配置的生效范围)。
+
+## 安装
+
+需要 Git 和 Node.js 22.18+（22.x）或 24+。本地 2.4.4 测试包使用 `npm install --global --offline --ignore-scripts ./agent-workflow-2.4.4.tgz`。升级已有项目由主会话运行 `agent-workflow update --host <当前平台>`，保留已有分工和项目指引。无需重复初始化。
+
+已公开的 2.4.3 可从 [v2.4.3 发布页](https://github.com/yanmoon321/agent-workflow-v2/releases/tag/v2.4.3) 下载 [agent-workflow-2.4.3.tgz](https://github.com/yanmoon321/agent-workflow-v2/releases/download/v2.4.3/agent-workflow-2.4.3.tgz)，保留压缩格式，在下载目录运行以下命令。
+
+```sh
+npm install --global --offline --ignore-scripts ./agent-workflow-2.4.3.tgz
+```
+
+安装包包含 `@rpamis/comet` 0.5.9，`comet` 命令直接运行官方程序。已有独立的 `comet` 时，可在安装前选择单独的 npm 前缀，避免命令冲突。一起使用时，确保宿主能在 PATH 中找到这两个命令。
+
+在 Git 仓库根目录，由主会话按项目情况初始化。
+
+| 项目情况 | 命令 |
+| --- | --- |
+| 同时接入派发器和 Comet | `agent-workflow init --comet` |
+| 已接入 Comet，或只需要派发 | `agent-workflow init` |
+| 已有派发器，想补装 Comet 技能 | `comet init` |
+
+`--comet` 会先配置派发器，再调用官方 `comet init`。主会话可以在 `--` 后传入官方初始化选项，详见 `comet init --help`。平台、Native 或 Classic 工作流及技能安装由 Comet 处理。两个命令可以离线安装，官方初始化可能联网获取额外组件。例如，同时选择两种流程时会尝试全局安装缺少的 OpenSpec。
+
+## 从 2.4.1 或本地 2.4.2 升级
+
+安装新版后，主会话在已有项目运行 `agent-workflow update`。程序保留原 JSON 和旧任务记录，后续读取 `.agent-workflow/config.yaml` 与主工作树的 `.agent-workflow/runtime/local.yaml`。待验收任务先接手再更新，避免重写项目文件导致验收依据变化。现有 Comet 配置、技能和任务继续由官方 CLI 管理。
+
+升级会把旧 JSON 的项目级 60 分钟时限和旧 YAML 中未改动的默认时限行迁移为不限时。本机覆盖值继续生效。团队如果特意在旧 JSON 中指定了 60 分钟，升级后告诉主会话保留该时限即可。详见[运行检查和回收](docs/integrations.md#运行检查和回收)。
+
+## 日常使用
+
+首次接入后，主会话向用户展示角色、职责、只读状态、执行平台、模型、推理档位和备用平台。无需填写配置即可开始。
+
+用户直接描述目标。主会话按任务选择角色，有多项独立工作时主动判断能否并行，收回报告后核对改动并复验。小改和问答直接处理。换平台后，主会话按项目入口补齐本平台的 Hook，沿用已有分工和任务记录。详见[主会话与平台接入](docs/hosts.md)。
+
+2.4.4 由主会话在首次业务写入前判断整个目标的工作量。同一按钮的文案、样式和动效可一次判断后连续直做。较大工作直接派发，独立部分有条件就并行，耦合部分交一名执行者。范围扩大时重新判断。所有判断、分工和复验由 AI 完成。见[主动派发](templates/WORKFLOW.md#主动派发)。
+
+主会话在满足用户要求和角色配置的方式中选用内置子代理或外部 CLI。可写或权限未知的子代理需要主会话编写的任务书。明确只读的轻量调研可以直接给出简短说明。内置任务由宿主管理，外部 CLI 的自动发现优先查找当前平台的命令。新项目在 `roles` 中集中配置各角色的执行平台、备用平台、模型和档位，详见[角色分工](docs/integrations.md#角色分工)。要调整分工，直接告诉 AI，例如“以后让本机的 Claude 做审查”。主会话按[项目协作指引](templates/WORKFLOW.md)查改配置并复核，无需每次选模型。
+
+主会话并行写入前自行传入每组负责路径进行检查，例如 `agent-workflow check-task --parallel --group src/a --group src/b`。串行任务无需执行。单次启动 Hook 只处理当前请求。以下命令用于外部 CLI。接手时可按任务编号找到对应的工作树、报告和返工记录。
+
+```sh
+agent-workflow run build tasks/change.md --wait
+agent-workflow status --recent 10 --json
+```
+
+详见[执行平台与配置](docs/integrations.md)。初始化会写入项目指引、派发 Skill、配置、JSON Schema 和安装清单。主会话按宿主自动接入，用户无需手动调用 Skill。需要额外的本地检查时可选 `--git-hooks` 或 `--codex-hooks`。仅在需要全部文档模板时加 `--full`。
+
+## 版本兼容
+
+从 2.4.0 升级时，先处理当前工作树中等待核验的交付，安装新包后由主会话执行 `agent-workflow update`，再按项目指引接入当前平台。已有自定义指引会保留，AI 可对照新版模板合并派发说明。
+
+从 2.2.0 或 2.3.0 升级前，先用原版本完成进行中的 `flow` 任务。2.4.0 移除了自研 `flow` 控制器。升级后在已接入派发器的项目中运行 `agent-workflow update`，并用 `comet status` 核对官方流程。首次接入官方技能时运行 `comet init`。
+
+2.3.0 的普通派发和报告仍可使用。Comet 的设置、个人记忆和项目知识由官方管理。`agent-workflow update` 与 `agent-workflow uninstall` 只处理派发工具管理的项目文件。
+
+## 源码构建
+
+版本号和发布附件的维护规则见[发布说明](CONTRIBUTING.md)。
+
+```sh
+npm ci
+npm test
+npm pack
+```
+
+第三方组件及许可见 [THIRD_PARTY.md](THIRD_PARTY.md)。

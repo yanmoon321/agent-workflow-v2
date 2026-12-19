@@ -1,0 +1,45 @@
+{
+  "name": "agent-workflow",
+  "version": "2.4.4",
+  "private": true,
+  "description": "Local agent dispatch with the official Comet CLI",
+  "type": "module",
+  "engines": {
+    "node": "^22.18.0 || >=24"
+  },
+  "bin": {
+    "agent-workflow": "dist/cli.js",
+    "comet": "node_modules/@rpamis/comet/bin/comet.js"
+  },
+  "files": [
+    "dist",
+    "templates",
+    "skills",
+    "README.md",
+    "THIRD_PARTY.md",
+    "CONTRIBUTING.md",
+    "docs",
+    "examples"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "prepare": "npm run build",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.15.0",
+    "@rpamis/comet": "0.5.9",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "bundleDependencies": [
+    "@agentclientprotocol/sdk",
+    "@rpamis/comet",
+    "yaml",
+    "zod"
+  ]
+}
