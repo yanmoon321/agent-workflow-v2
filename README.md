@@ -1,8 +1,13 @@
 # agent-workflow
 
-**让 Codex、Claude Code 等 AI 编程助手在同一个 Git 项目里分工、审查代码，换个会话也能接着做。**
+面向 Claude Code、Codex 等 AI 编程助手的多代理协作工作流，支持**子代理任务派发**与**可恢复长程任务**。
 
-比如，编辑器连续保存时偶尔丢字。你可以让 Codex 复现并修复，让 Claude Code 独立审查。第二天打开新会话，还能从项目记录里查到当时为什么这样改、测过哪些情况、下一步该做什么。
+- **子代理任务派发** — 当前会话中的助手按任务规模和职责分工，将开发和审查任务分派给内置子代理或外部命令行工具。相互独立的任务可以并行执行。
+- **可恢复长程任务** — 工作流在本机保存外部任务的状态、执行报告和验证记录。新会话可以核对进度、复查已有交付，或重新派发已中断的任务。
+- **项目知识沉淀** — 通过模块索引、工程笔记和任务历史，跨会话查找代码入口、设计依据和验证结果。
+- **需求生命周期管理** — 集成 [Comet](https://github.com/rpamis/comet)，支持需求分析、规格设计、用户验收与归档。
+
+例如，编辑器连续保存时偶尔丢失最后一次修改。你可以让 Claude Code 复现并修复问题，由 Codex 独立审查。即使更换会话，也可以根据执行报告和交接记录继续验证尚未覆盖的弱网场景。
 
 [![Windows 和 Linux 测试](https://github.com/yanmoon321/agent-workflow-v2/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yanmoon321/agent-workflow-v2/actions/workflows/ci.yml)
 [快速开始](#快速开始) · [日常用法](#日常用法) · [下载 v2.4.4](https://github.com/yanmoon321/agent-workflow-v2/releases/tag/v2.4.4) · [升级指南](docs/upgrade.md)
@@ -11,7 +16,7 @@
 
 用能执行终端命令的编程助手打开你的 Git 项目。只用一个助手就可以开始。要让另一个助手参与审查，请先在本机安装并登录它的命令行工具。
 
-支持 Codex、Claude Code、Antigravity、Gemini CLI、GitHub Copilot、Cursor、Kiro、Qwen Code 和 OpenCode。[查看各平台的接入方式](docs/hosts.md#平台列表)。
+支持 Claude Code、Codex、Antigravity、Gemini CLI、GitHub Copilot、Cursor、Kiro、Qwen Code 和 OpenCode。[查看各平台的接入方式](docs/hosts.md#平台列表)。
 
 ### 1. 让助手安装并接入
 
@@ -30,7 +35,7 @@ https://github.com/yanmoon321/agent-workflow-v2
 长期维护的项目建议再加一句“请同时接入 Comet，已有配置就沿用”。[什么时候用 Comet？](#我需要-comet-吗)
 
 <details>
-<summary>手动安装和检查（以 Codex 为例）</summary>
+<summary>手动安装和检查（以 Claude Code 为例）</summary>
 
 已经在用旧版？先按[升级指南](docs/upgrade.md)检查未完成的任务。本机已有独立安装的 Comet 时，请先[检查命令路径](docs/upgrade.md#已有独立的-comet)，避免覆盖原有程序。
 
@@ -41,11 +46,11 @@ npm install --global --offline --ignore-scripts ./agent-workflow-2.4.4.tgz
 agent-workflow --version
 ```
 
-版本应显示 `2.4.4`。进入要开发的 Git 仓库根目录，执行以下命令。使用 Claude Code 时将两处 `codex` 换成 `claude`。
+版本应显示 `2.4.4`。进入要开发的 Git 仓库根目录，执行以下命令。使用 Codex 时将两处 `claude` 换成 `codex`。
 
 ```sh
-agent-workflow init --host codex
-agent-workflow status --pending --host codex --json
+agent-workflow init --host claude
+agent-workflow status --pending --host claude --json
 ```
 
 首次接入会写入项目指引、技能、配置和平台钩子。用 `git status --short` 查看变化。新项目通常会看到 `host.state` 为 `installed`、`total` 为 `0`，表示项目已接入，当前没有待处理的外部任务。
@@ -65,13 +70,13 @@ agent-workflow status --pending --host codex --json
 
 ## 日常用法
 
-你正在对话的助手负责判断任务大小、安排分工、检查代码差异和测试结果。agent-workflow 负责把任务交给指定工具，跟踪外部任务并保存报告。下面几种说法可以直接照用。
+以下示例以 Claude Code 为主会话、Codex 为独立审查者。你可以按项目需要[调整角色和平台](docs/integrations.md#角色分工)。主会话负责分工，最终核对代码差异和测试结果。
 
-**修复问题，请另一个助手审查**
+**由 Claude Code 修复，交给 Codex 独立审查**
 
 ```text
 连续保存两次，偶尔会丢掉最后一次修改。请先复现，再修复并补回归测试。
-请 Claude Code 独立审查，重点看第一次请求比第二次更晚返回的情况。最后告诉我怎么验证。
+请让 Codex 独立审查，重点看第一次请求比第二次更晚返回的情况。最后告诉我怎么验证。
 ```
 
 **并行处理两件事**
@@ -95,6 +100,14 @@ agent-workflow status --pending --host codex --json
 再给我一段明天可以直接发给新会话的提示词。
 ```
 
+**接手意外中断的长程任务**
+
+```text
+上次验证自动保存时会话中断了。请查看未完成的任务、执行报告和当前代码改动。
+如果测试还在运行，继续跟踪。已有结果的先复查，确认进程已停止后再重派中断的任务。
+最后告诉我哪些场景已经通过，哪些仍需验证。
+```
+
 ## 我需要 Comet 吗？
 
 **推荐在长期项目中搭配 [Comet](https://github.com/rpamis/comet) 使用。** 改一句文案、补一条测试、修一个容易复现的小问题，直接告诉助手就行，无需为每件小事启动 Comet 流程。
@@ -113,8 +126,8 @@ agent-workflow status --pending --host codex --json
 
 | 项目现状 | 在项目根目录执行 |
 | --- | --- |
-| 两者都没接入，希望一起用 | 首次安装时用 `agent-workflow init --host codex --comet` 代替普通初始化 |
-| 已有 Comet，想增加任务分工 | `agent-workflow init --host codex`，保留原有 Comet 设置 |
+| 两者都没接入，希望一起用 | 首次安装时用 `agent-workflow init --host claude --comet` 代替普通初始化 |
+| 已有 Comet，想增加任务分工 | `agent-workflow init --host claude`，保留原有 Comet 设置 |
 | 已有 agent-workflow，想启用 Comet | `comet init` |
 
 </details>
