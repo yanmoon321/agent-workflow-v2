@@ -1,0 +1,145 @@
+# 2.4.4 工作流架构地图
+
+本图覆盖交付源码内的生产 TypeScript。项目是一个本地 CLI。主会话负责判断范围、分配、收取和复验，原生子代理由宿主管理，外部 CLI 进程及其回执由工作流管理。Comet 使用包内官方入口。没有驻留服务、账户库或远端缓存。
+
+## 从真实操作进入代码
+
+```mermaid
+flowchart TD
+  CLI[cli 命令入口] --> Setup[setup / install]
+  Setup --> Host[hosts / managed-instructions]
+  Setup --> Git[git-workflow]
+  CLI --> Conf[settings / config-view]
+  Conf --> Config[config / roles / schema]
+  Config --> Yaml[yaml-config]
+  Conf --> Models[models]
+  CLI --> Session[session]
+  Session --> Native[native / policy / size]
+  Session --> Write[write-intent / authority / ownership]
+  Session --> Doc[document-session / approval / docs / handoff]
+  CLI --> Run[dispatch]
+  Run --> Admission[admission]
+  Run --> Invocation[invocation / providers]
+  Run --> Worker[execution / attempt / windows-runner]
+  Worker --> Monitor[monitor / runtime]
+  CLI --> Done[lifecycle]
+  Done --> Verify[verification]
+  Done --> Run
+  CLI --> Read[job-query]
+  Read --> Jobs[jobs]
+  Admission --> Jobs
+  Worker --> Jobs
+  Done --> Jobs
+  CLI --> Official[comet]
+```
+
+箭头表示主要调用方向。图中省略文件、身份与类型等公共依赖。完整导入表见下方。外部任务在本进程等待或通过 CLI 的内部 worker 命令启动，操作系统进程通信不会显示成 TypeScript 的 import 边。
+
+## 数据与状态所有权
+
+| 概念 | 权威来源和写入者 | 读者与生命周期 |
+|---|---|---|
+| 项目路径、运行根、原子替换、派发锁 | workspace，Git 确定真实工作树与公共目录 | 关联工作树共用主树 runtime。任务仍绑定自己的 root，仓库级锁串行化关键变更，不覆盖整段模型执行 |
+| 共享配置 | templates/config.yaml 提供默认值，schema 规定字段结构，yaml-config 编辑项目文件 | config 合并后执行平台引用、角色、文档路径等跨字段检查。项目设置和 YAML 注释保留 |
+| 本机偏好与程序注册 | settings 写 runtime/local.yaml 和 executor(s).json，providers 验证本机适配器 | 单次命令参数优先。角色模型和档位绑定选择时的平台。共享配置不能注册任意执行程序。本机可拒绝继承的自动审批 |
+| 角色和平台 | roles.rolePolicy 计算主备和只读，providers 维护内置注册表与参数，host-context 识别宿主 | 首次分工、查询、诊断、预演、原生校验和外部执行共用。models 仅在明确查询时探测。平台可用不代表模型已授权 |
+| 接入和文件所有权 | install 加锁读取 install.json。hosts 管理九宿主与扩展 Codex，managed-instructions 精确识别历史 AGENTS 段 | ensure、update、uninstall、doctor。仅操作有归属的内容，编辑过的文件保留。安装中途发生文件系统故障需核对清单后重试 |
+| 身份与会话 | actor 读进程或子会话标记。session 负责事件分流，authority 写 assessments，approval 管理五分钟单次确认 | 主会话判断目标和文件范围。原生启动只核验当前输入。审批按工作树、会话、工具和参数摘要隔离，参数变化需要重新确认 |
+| 任务书和并行归属 | policy 解析正式验收项、任务与引用摘要，size 管理规模提示，ownership 比较路径 | 明确传入的并行分组只比较路径。外部写任务执行前后和复验时重新核验引用。审查不通过可退回和补审 |
+| 外部回执 | jobs 维护版本、读写、活动状态和历史异常。dispatch 建立任务，execution 记录结果，lifecycle 变更复验状态 | runtime/runs 中每个任务一份 JSON。旧版缺字段按旧协议解释，扩展字段保留。查询可报告坏文件，有授权意义的全量检查需要完整历史 |
+| 日志与进程 | attempt 管理每次执行的临时目录和进程作用域，monitor 采集每 20 分钟的活动信息，runtime 负责工作区摘要和进程核对 | 每次尝试单独记录日志和结果。额度不足可用备用平台，容量问题有限指数退避，工作区已变更不自动重派。孤立进程不凭 PID 盲目终止 |
+| 文档和确认 | docs 负责模板、索引、待办和校验。document-session 管理文档轮次。handoff 选择日期文件或固定路径 | 交接与任务回执分开，文档可能改变被复验的快照。保留明确交接请求，命令提醒未收尾任务。Comet 配置只用于选择文档根 |
+| 外部集成 | comet 调用随包分发的官方 CLI，git-workflow 处理 Git 检查和工作树 | 外部系统各有状态和权限。工作流不代替登录，不自动合并、推送、发布或清理用户服务 |
+
+## 生命周期与故障
+
+```mermaid
+stateDiagram-v2
+  [*] --> running
+  running --> review : 报告有效且现场检查通过
+  running --> failed : 错误或超时
+  running --> cancelled : 已请求取消并停止
+  review --> done : 完成复验
+  review --> rejected : 退回
+  done --> rejected : 撤回复验
+  done --> accepted : 写入任务获用户确认
+  rejected --> superseded : 新任务成功登记
+  failed --> superseded : 新任务成功登记
+  cancelled --> superseded : 新任务成功登记
+  review --> closed : 附原因关闭
+  done --> closed : 附原因关闭
+  rejected --> closed
+  failed --> closed
+  cancelled --> closed
+```
+
+中断是根据进程现场推导的显示状态。旧 running 记录在确认相关进程都停止后可关闭或重派。原任务转为 superseded，新编号通过 previous 指回原记录。复查通过 parent 指向同工作树和同一版交付。必要的 review 或 final 被撤回后，accept 会再次检查，可以补做。只读任务在 done 后无需用户验收。
+
+## 合并与保留的实现
+
+| 原有偏差 | 处理与保留理由 |
+|---|---|
+| core 同时承载路径、锁、配置、类型和转发 | 拆除该入口。workspace 无 YAML 依赖，配置结构、生成的 Schema 和有效类型来自同一组定义 |
+| 批量任务递归预演、重复读参数并重复执行 | 一次构建执行计划。公共预检在启动前完成，锁内再核对变化和并发条件。后者依赖实时现场，必须保留 |
+| 接入诊断与安装各自猜测事件 | 宿主注册和识别归 hosts。普通双事件与扩展六事件有不同外部契约，确认工具沿用扩展契约 |
+| 安装、设置和 CLI 都包含多种无关职责 | 命令入口只编排。接入、受管指引、Git 操作、配置显示、模型发现与配置写入各有直接调用方 |
+| 回执读取、排序、展示和状态判断分散 | jobs 负责回执解析，job-query 负责展示，verification 对传入数据做纯判断。无跨进程缓存，避免用过期状态做授权判断 |
+| 旧 JSON、平台旧称、YAML 注释和本地 CLI 启动差异 | 单向迁移到当前格式，读旧数据仍可用。保留 gpt、executor 等旧入口、Windows shim、原生与外部两种执行路径 |
+| 多处临时目录清理、宿主返回异常静默放行 | test/fixture.mjs 统一清理。OpenCode 读取仍可继续，受检查写入与命令在钩子异常时给出错误 |
+| 任务规模识别和验收项识别有不同匹配方式 | 规模检查计入行内项和引用，验收要求正式编号。两者保留各自语义 |
+| 统一收集真实模型结果或长驻数据库 | 未引入。当前交互需要本地可追踪、按需探测和离线工作，持久化沿用版本化文件 |
+
+## 可执行约束和度量
+
+使用同一个 TypeScript 编译器统计生产源码。原版 25 个模块、4,999 行，最大文件 858 行，最长函数 285 行。治理版 42 个模块、5,257 行，最大文件 374 行，最长函数 155 行。按内部文件对去重，原版有 73 条运行时导入和 1 条运行时转发，治理版有 166 条运行时导入。仅类型导入由 9 条增至 30 条。拆分增加了显式依赖和总代码量。保留这些模块的依据是独立的变化原因和行为契约。后续重点观察 dispatch、session 的扇出和 hosts、yaml-config 的变化范围。
+
+运行 npm test 将先用 tsconfig 的严格模式编译，再执行包含反例的 test/architecture.test.mjs。禁止引入依赖环、CLI 反向依赖、领域规则直接访问 I/O、宿主钩子与外部执行互相导入、身份变量旁路和转发导出。CI 矩阵为 Windows 和 Linux 的 Node 22.18.0、24。AST 静态检查覆盖源码内 import、字面量动态加载及类型边。它不推导 shell、子进程、宿主回调和外部依赖内部的调用关系。
+
+## 当前依赖表
+
+设置 AW_PRINT_GRAPH=1 后运行 node --test test/architecture.test.mjs 可重建此表。仅类型列不重复运行时已导入的模块。
+
+| 模块 | 直接运行时依赖 | 仅类型依赖 |
+|---|---|---|
+| actor |  |  |
+| admission | jobs, ownership, policy, runtime, verification, workspace | schema |
+| approval | workspace |  |
+| attempt | actor |  |
+| authority | actor, config, size, workspace | write-intent |
+| cli | actor, authority, comet, config, dispatch, docs, doctor, execution, git-workflow, handoff, host-context, hosts, install, job-query, jobs, lifecycle, monitor, ownership, policy, session, settings, setup, workspace, yaml-config | schema |
+| comet | workspace |  |
+| config-view | config, models, providers, roles, size, workspace, yaml-config | schema |
+| config | providers, roles, schema, workspace, yaml-config | host-context |
+| dispatch | actor, admission, config, execution, invocation, jobs, monitor, ownership, policy, providers, roles, runtime, workspace | schema |
+| docs | workspace | schema |
+| doctor | comet, hosts, providers, roles | schema, workspace |
+| document-session | actor, approval, docs, handoff, workspace | schema |
+| execution | actor, admission, attempt, config, invocation, jobs, monitor, policy, providers, runtime, workspace | schema |
+| git-workflow | schema, workspace, yaml-config |  |
+| handoff | actor, docs, workspace | schema |
+| host-context | providers |  |
+| hosts | host-context, workspace |  |
+| install | actor, config, config-view, docs, git-workflow, host-context, hosts, jobs, managed-instructions, roles, schema, workspace, yaml-config |  |
+| invocation | jobs, providers, workspace | schema |
+| job-query | handoff, jobs, monitor, workspace | schema |
+| jobs | providers, runtime, workspace |  |
+| lifecycle | actor, admission, dispatch, handoff, jobs, runtime, verification, workspace | schema |
+| managed-instructions | docs, workspace | hosts |
+| models | providers, runtime | workspace |
+| monitor | jobs, runtime, workspace |  |
+| native | policy, roles, workspace, write-intent | host-context, schema |
+| ownership | workspace |  |
+| policy | size, workspace | schema |
+| providers |  |  |
+| roles |  | schema |
+| runtime | workspace |  |
+| schema |  |  |
+| session | actor, authority, docs, document-session, handoff, hosts, jobs, native, ownership, providers, roles, workspace, write-intent | host-context, schema |
+| settings | actor, config, config-view, providers, roles, workspace, yaml-config |  |
+| setup | config, providers, roles, yaml-config | schema, workspace |
+| size |  | schema |
+| verification |  | jobs, schema |
+| windows-runner |  |  |
+| workspace |  | host-context |
+| write-intent | workspace | host-context |
+| yaml-config | providers, schema, workspace |  |
