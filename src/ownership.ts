@@ -54,3 +54,13 @@ export function inWorktree(main: Repo, name: string) {
   file(target.root, task)
   return { tree: { ...target, host: main.host }, task }
 }
+
+type Delivery = { id: string; root: string; status: string; readOnly: boolean; owns?: string[] }
+
+// An empty write scope means the caller cannot guarantee which paths it may change.
+export function pendingConflict(history: Delivery[], root: string, paths: string[]) {
+  return history.find((j) =>
+    j.root === root && !j.readOnly && j.status === 'review' &&
+    (!j.owns?.length || !paths.length || paths.some((p) => covers(j.owns!, p) || j.owns!.some((f) => covers([p], f)))),
+  )
+}

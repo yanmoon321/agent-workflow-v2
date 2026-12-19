@@ -422,3 +422,32 @@ test('执行中改写嵌套引用不得生成可验收回执', (t) => {
   assert.match(p.stderr, /引用/)
   assert.equal(JSON.parse(aw('status', '--json')).jobs[0].status, 'failed')
 })
+
+test('第二工作树复查策略错误时整组不得启动，预演与执行一致', (t) => {
+  const x = fixture(t)
+  const second = linked(x)
+  save(x.exe, "console.log('should never launch')")
+  const cfg = path.join(second, '.agent-workflow/config.yaml')
+  save(cfg, text(cfg).replace('crossReview: []', 'crossReview: [build]'))
+  const args = ['run', 'build', 'first.md', '../second/second.md']
+  const dry = x.call([...args, '--dry-run'])
+  const live = x.call(args)
+  assert.equal(JSON.parse(x.aw('status', '--json')).total, 0)
+  for (const p of [dry, live]) {
+    assert.equal(p.status, 1)
+    assert.match(p.stderr, /跨平台复查/)
+  }
+})
+
+test('外部写入与原生写入共用待复验范围保护，允许只读核验', (t) => {
+  const { f, exe, aw, call } = fixture(t)
+  save(f('task.md'), 'A1: work\n负责路径：src')
+  save(f('second.md'), 'A1: work\n负责路径：src/ui.ts')
+  save(exe, "console.log('verified')")
+  aw('run', 'build', 'task.md', '--wait')
+  const p = call(['run', 'build', 'second.md', '--wait'])
+  assert.equal(p.status, 1)
+  assert.match(p.stderr, /待复验/)
+  aw('run', 'review', 'task.md', '--wait')
+  assert.equal(JSON.parse(aw('status', '--json')).total, 2)
+})

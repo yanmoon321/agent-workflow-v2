@@ -5,7 +5,7 @@ import { childSession, launchError } from './native.js'
 import { launchTools, observed, shells, toolNames, type Host } from './hosts.js'
 import * as path from 'node:path'
 import { text, templates, locked, type Config, type Repo } from './core.js'
-import { covers } from './ownership.js'
+import { covers, pendingConflict } from './ownership.js'
 import { sessionKey, shellCommand, toolArguments, writeIntent } from './write-intent.js'
 import { coordinate, coordinationPath } from './authority.js'
 import { detected } from './providers.js'
@@ -155,13 +155,7 @@ export function hostHook(r: Repo, c: Config, h: Host, i: any, legacy = false) {
           )
         if (intent.external || (!intent.mixed && intent.paths.length && intent.paths.every(coordinationPath)))
           return
-        const review = history.find(
-          (j) =>
-            j.root === r.root &&
-            !j.readOnly &&
-            j.status === 'review' &&
-            (!j.owns?.length || intent.paths.some((p) => covers(j.owns!, p))),
-        )
+        const review = pendingConflict(history, r.root, intent.paths)
         if (review) return '该范围已有待复验的派发任务 ' + review.id + '。先核对报告，复验或退回。'
         // Native children keep the host's permissions. Only a coordinator needs assess.
         if (child) return

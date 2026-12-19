@@ -1,4 +1,4 @@
-import { disjoint, inWorktree, ownership } from './ownership.js'
+import { disjoint, inWorktree, ownership, pendingConflict } from './ownership.js'
 import { platformId } from './yaml-config.js'
 import { latest } from './handoff.js'
 import { executable, builtin, parameters } from './providers.js'
@@ -156,7 +156,12 @@ export function status(r: Repo, c?: Config) {
   }
 }
 function slots(r: Repo, c: Config, j: Job) {
-  const running = jobs(r).filter((x) => x.id !== j.id && active(x))
+  const history = jobs(r)
+  if (!j.readOnly) {
+    const pending = pendingConflict(history, j.root, j.owns ?? [])
+    if (pending) throw Error('该范围已有待复验的派发任务 ' + pending.id + '。先核对报告，复验或退回。')
+  }
+  const running = history.filter((x) => x.id !== j.id && active(x))
   if (running.some((x) => x.root === j.root && (!x.readOnly || !j.readOnly)))
     throw Error('该 worktree 已有外部任务')
   if (!j.readOnly && j.owns?.length)
@@ -216,94 +221,20 @@ function command(c: Config, j: Job, out: string, launcher: Launcher = executable
   }
   return [...args, ...parameters(p, state, j.readOnly, model, effort), prompt]
 }
-// Preflight the whole group before launching anything. Workers keep the existing
-// run/wait protocol and independent reports. No global scheduler or model overrides.
-type Member = { tree: Repo; task: string; settings: Config }
-function writingGroup(
-  r: Repo,
-  role: string,
-  tasks: string[],
-  flags: string[],
-  provider: Provider,
-  dry: boolean,
-) {
-  const targets = tasks.map((name) => inWorktree(r, name))
-  if (new Set(targets.map((x) => x.tree.root)).size !== tasks.length)
-    throw Error('仅独立只读任务可在同一工作树同时派发。写入请用不同工作树或串行。')
-  const scopes: string[][] = []
-  const previews: unknown[] = []
-  const entries = targets.map(({ tree, task }) => {
-    const settings = config(tree)
-    const route = settings.roles[role]
-    if (!route || roleReadOnly(role, route)) throw Error('各工作树须有相同的可写角色')
-    run(tree, settings, role, task, [...flags, '--dry-run'], undefined, (item, owns) => {
-      if (item.provider !== provider) throw Error('组内平台不同，按工作树分别派发')
-      if (!owns.length) throw Error('并行写入须在每份任务书用「负责路径：相对路径」声明归属')
-      for (const prior of scopes) disjoint(owns, prior)
-      scopes.push(owns)
-      previews.push({ ...item, root: tree.root, task, owns })
-    })
-    return { tree, task, settings }
-  })
-  if (dry) return console.log(json(previews))
-  return runGroup(entries, role, flags, provider)
-}
-async function runGroup(entries: Member[], role: string, flags: string[], provider: Provider): Promise<void> {
-  const batch = randomUUID()
-  const pending = [...entries]
-  const failures: string[] = []
-  const limit = Math.min(
-    entries.length,
-    ...entries.map((x) => x.settings.providers[provider]?.limit ?? Infinity),
-  )
-  const next = async () => {
-    while (pending.length) {
-      const { tree, settings, task } = pending.shift()!
-      try {
-        const id = run(
-          tree,
-          settings,
-          role,
-          task,
-          flags.filter((v) => v !== '--wait'),
-          undefined,
-          undefined,
-          { mode: 'group', batch, size: entries.length },
-        )
-        if (typeof id !== 'string') throw Error('未取得派发编号')
-        await inspectJob(tree, id)
-      } catch (e) {
-        failures.push(path.join(tree.root, task) + ' ' + (e as Error).message)
-      }
-    }
-  }
-  await Promise.all(Array.from({ length: limit }, next))
-  if (failures.length) throw Error(failures.join('\n'))
-}
 function canReview(r: Repo, c: Config, parent: Job, role: string) {
   if (parent.readOnly || parent.binding || parent.root !== r.root) return false
   return parent.status === 'review' ||
     (parent.status === 'done' && missingReviews(parent, c.preferences, jobs(r)).has(role))
 }
 
-export function run(
-  r: Repo,
-  c: Config,
-  role: string,
-  task: string,
-  args: string[],
-  previous?: Job,
-  preview?: (item: { provider: Provider }, owns: string[]) => void,
-  allocation?: Job['allocation'],
-) {
-  if (process.env.AGENT_WORKFLOW_WORKER) throw Error('禁止递归派发')
-  if (!Object.hasOwn(c.roles, role) || !task)
-    throw Error(
-      '用法：run <角色> <项目内任务书路径> [--host ID] [--platform ID] [--model ID] [--readonly] [--dry-run]',
-    )
-  const tasks = [task]
-  while (args.length && !args[0].startsWith('-')) tasks.push(args.shift()!)
-  const invocation = [...args]
+
+type Plan = { tree: Repo; settings: Config; job: Job; previous?: Job }
+
+function planJob(
+  r: Repo, c: Config, role: string, task: string, invocation: string[],
+  previous?: Job, allocation?: Job['allocation'],
+): Plan {
+  const args = [...invocation]
   let parent: Job | undefined
   const route = c.roles[role],
     id = randomUUID()
@@ -311,14 +242,13 @@ export function run(
     model = route.model,
     effort = route.effort
   let fallback = roleFallback(c.defaults, route).provider
-  let readOnly = roleReadOnly(role, route),
-    waitForReport = false,
+  let readOnly = !!previous?.readOnly || roleReadOnly(role, route),
     requireReview = false,
     dry = false
   let explicit: string | undefined
   while (args.length) {
     const flag = args.shift()
-    if (flag === '--wait') waitForReport = true
+    if (flag === '--wait') continue
     else if (flag === '--require-review') requireReview = true
     else if (flag === '--dry-run') dry = true
     else if (flag === '--readonly') readOnly = true
@@ -342,33 +272,18 @@ export function run(
       fallback = null
     } else throw Error('不支持的参数 ' + flag)
   }
-  if (tasks.length > 1) {
-    if (parent || previous) throw Error('关联复查与重派按原编号单独执行')
-    if (!readOnly) return writingGroup(r, role, tasks, invocation, provider, dry)
-    if (new Set(tasks.map((t) => file(r.root, t))).size !== tasks.length) throw Error('任务书路径重复')
-  }
   if (requireReview && (readOnly || !c.roles.review)) throw Error('仅有 review 角色的写入任务可指定关联复查')
   if (provider === 'auto')
     throw Error('未检测到外部执行平台，请主会话核对原生子代理和角色要求，再按项目指引处理')
   if (!readOnly && c.preferences.crossReview.includes(role)) {
     const reviewer = c.roles.review?.platform ?? c.defaults.platform
-    if (!c.roles.review || (!dry && reviewer === provider))
+    if (!c.roles.review || reviewer === provider)
       throw Error('项目要求跨平台复查，请先配置可用的 review 平台')
     if (!dry) executable(reviewer, r.state)
   }
-  const [content] = tasks.map((t) => {
-    const value = text(file(r.root, t))
-    if (!value.trim() || value.includes('<可观察的完成条件>')) throw Error('请先填写任务书 ' + t)
-    if (c.preferences.strictEvidence && !criteria(value).length) throw Error('请填写 A 编号验收项 ' + t)
-    return value
-  })
-  if (tasks.length > 1 && !dry)
-    return runGroup(
-      tasks.map((task) => ({ tree: r, task, settings: c })),
-      role,
-      invocation,
-      provider,
-    )
+  const content = text(file(r.root, task))
+  if (!content.trim() || content.includes('<可观察的完成条件>')) throw Error('请先填写任务书 ' + task)
+  if (c.preferences.strictEvidence && !criteria(content).length) throw Error('请填写 A 编号验收项 ' + task)
   const refs = readOnly ? [] : checkTask(r, c, content, true)
   if (parent) {
     verifyReferences(r, parent)
@@ -379,8 +294,6 @@ export function run(
       fallback = null
     }
   }
-  if (!readOnly && c.preferences.crossReview.includes(role) && !c.roles.review)
-    throw Error('缺少 review 角色')
   const ids = criteria(content)
   if (parent && !parent.criteria?.length) throw Error('关联复查需要原任务包含 A 编号')
   if (
@@ -416,29 +329,109 @@ export function run(
     start: new Date().toISOString(),
     attempts: 0,
   }
-  if (dry) {
-    const previews = tasks.map((item) => ({
-      ...(tasks.length > 1 ? { task: item } : {}),
-      platform: provider,
-      provider,
-      ...(waitForReport || tasks.length > 1 ? { wait: true } : {}),
-      ...(requireReview ? { requireReview: true } : {}),
-      fallback: job.fallback,
-      command: command(c, { ...job, task: item }, '<report>', (p, state) =>
-        builtin(p) ? [builtin(p)!.commands[0]] : executable(p, state),
-      ),
-    }))
-    if (preview) return preview(previews[0], job.owns ?? [])
-    console.log(json(tasks.length > 1 ? previews : previews[0]))
-    return
+  // A preview may run without a local built-in binary. Static policy is identical.
+  if (!dry) {
+    executable(provider, r.state)
+    parameters(provider, r.state, readOnly, job.model, job.effort)
   }
+  return { tree: r, settings: c, job, previous }
+}
+
+function preview({ job, settings }: Plan, group: boolean, wait: boolean) {
+  return {
+    ...(group ? { task: job.task } : {}),
+    ...(group && !job.readOnly ? { root: job.root, owns: job.owns } : {}),
+    platform: job.provider,
+    provider: job.provider,
+    ...(wait || group ? { wait: true } : {}),
+    ...(job.requireReview ? { requireReview: true } : {}),
+    fallback: job.fallback,
+    command: command(settings, { ...job }, '<report>', (p, state) =>
+      builtin(p) ? [builtin(p)!.commands[0]] : executable(p, state),
+    ),
+  }
+}
+
+export function run(
+  r: Repo, c: Config, role: string, task: string, flags: string[], previous?: Job,
+) {
+  if (process.env.AGENT_WORKFLOW_WORKER) throw Error('禁止递归派发')
+  if (!Object.hasOwn(c.roles, role) || !task)
+    throw Error('用法：run <角色> <项目内任务书路径> [--host ID] [--platform ID] [--model ID] [--readonly] [--dry-run]')
+  const tasks = [task]
+  const args = [...flags]
+  while (args.length && !args[0].startsWith('-')) tasks.push(args.shift()!)
+  const group = tasks.length > 1
+  const dry = args.includes('--dry-run')
+  const wait = args.includes('--wait')
+  const writeGroup = group && !args.includes('--readonly') && !roleReadOnly(role, c.roles[role])
+  if (group && (args.includes('--for') || previous)) throw Error('关联复查与重派按原编号单独执行')
+  const targets = tasks.map((item) => writeGroup ? inWorktree(r, item) : { tree: r, task: item })
+  if (writeGroup && new Set(targets.map((item) => item.tree.root)).size !== tasks.length)
+    throw Error('仅独立只读任务可在同一工作树同时派发。写入请用不同工作树或串行。')
+  if (!writeGroup && new Set(tasks.map((t) => file(r.root, t))).size !== tasks.length)
+    throw Error('任务书路径重复')
+
+  const allocation = writeGroup ? { mode: 'group' as const, batch: randomUUID(), size: tasks.length } : undefined
+  const invocation = group ? args.filter((v) => v !== '--wait') : args
+  const scopes: string[][] = []
+  const plans = targets.map(({ tree, task }) => {
+    const settings = writeGroup ? config(tree) : c
+    if (writeGroup && (!settings.roles[role] || roleReadOnly(role, settings.roles[role])))
+      throw Error('各工作树须有相同的可写角色')
+    const plan = planJob(tree, settings, role, task, invocation, previous, allocation)
+    if (writeGroup) {
+      const owns = plan.job.owns
+      if (!owns?.length) throw Error('并行写入须在每份任务书用「负责路径：相对路径」声明归属')
+      for (const prior of scopes) disjoint(owns, prior)
+      scopes.push(owns)
+      slots(tree, settings, plan.job)
+    }
+    return plan
+  })
+  if (plans.some((p) => p.job.provider !== plans[0].job.provider))
+    throw Error('组内平台不同，按工作树分别派发')
+  if (dry) {
+    const previews = plans.map((plan) => preview(plan, group, wait))
+    return console.log(json(group ? previews : previews[0]))
+  }
+  return group ? runGroup(plans) : launch(plans[0], wait)
+}
+
+async function runGroup(entries: Plan[]): Promise<void> {
+  const provider = entries[0].job.provider
+  const pending = [...entries]
+  const failures: string[] = []
+  const limit = Math.min(
+    entries.length,
+    ...entries.map((x) => x.settings.providers[provider]?.limit ?? Infinity),
+  )
+  const next = async () => {
+    while (pending.length) {
+      const plan = pending.shift()!
+      const { tree, job: { task } } = plan
+      try {
+        const id = launch(plan, false)
+        if (typeof id !== 'string') throw Error('未取得派发编号')
+        await inspectJob(tree, id)
+      } catch (e) {
+        failures.push(path.join(tree.root, task) + ' ' + (e as Error).message)
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: limit }, next))
+  if (failures.length) throw Error(failures.join('\n'))
+}
+
+function launch({ tree: r, settings: c, job, previous }: Plan, waitForReport: boolean) {
+  const { id } = job
   locked(r.state, () => {
-    if (parent && !canReview(r, c, readJob(record(r, parent.id)), role)) throw Error('复查对象状态已变化')
+    if (job.parent && !canReview(r, c, readJob(record(r, job.parent)), job.role)) throw Error('复查对象状态已变化')
     if (previous && readJob(record(r, previous.id)).status !== previous.status)
       throw Error('原任务状态已变化')
     slots(r, c, job)
-    executable(provider, r.state)
-    parameters(provider, r.state, readOnly, job.model, job.effort)
+    if (baseline(r, job.task) !== job.baseline) throw Error('任务书、分支或基线已变化，请复核')
+    job.start = new Date().toISOString()
     fs.mkdirSync(folder(r), { recursive: true, mode: 0o700 })
     // Some agent shells clean up descendant processes as soon as the tool call ends.
     // In --wait mode this CLI process owns the job and uses the same worker and report checks.
