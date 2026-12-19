@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { Host } from './host-context.js'
 import { readProject, readLocal, data, templateYaml, localTree } from './yaml-config.js'
 import { builtin, firstDetected, providerNames, validName } from './providers.js'
-import { file, meta, repo, type Repo } from './workspace.js'
+import { file, git, meta, repo, type Repo } from './workspace.js'
 import { checkEffective, type Config } from './schema.js'
 
 export function config(root: string | Repo, nativeHost?: Host): Config {
@@ -16,6 +16,8 @@ export function resolveConfig(r: Repo, overrides: Record<string, unknown>, nativ
   for (const name of providerNames(r.state)) c.providers[name] ??= {}
   // Only the local user can change tool execution modes.
   c.providers.agy.mode = 'inherit'
+  c.providers.codex.autoApproval = false
+  if (c.preferences) delete c.preferences.autoReview
   const dir = file(r.root, meta + '/roles')
   if (fs.existsSync(dir))
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -33,7 +35,8 @@ export function resolveConfig(r: Repo, overrides: Record<string, unknown>, nativ
   )
   localTree(overrides)
   for (const [key, value] of Object.entries(overrides)) {
-    if (key === 'integrations.context' || key === 'integrations.learning') continue // Ignore old local options.
+    if (key === 'preferences.autoReview' || key === 'integrations.context' || key === 'integrations.learning')
+      continue // Ignore old local options.
     const parts = key.split('.')
     let parent = c as Record<string, unknown>
     for (const k of parts.slice(0, -1)) {
@@ -43,6 +46,13 @@ export function resolveConfig(r: Repo, overrides: Record<string, unknown>, nativ
     if (parts[0] === 'roles' && ['model', 'effort'].includes(parts[2]) && value && typeof value === 'object')
       continue
     parent[parts.at(-1)!] = value
+  }
+  if (c.providers.codex.autoApproval) {
+    const home = path.dirname(path.dirname(r.state))
+    if (
+      git(home, 'ls-files', '--', '.agent-workflow/runtime/local.yaml', '.agent-workflow/runtime/local.json')
+    )
+      throw Error('本机配置已被 Git 跟踪，不能授权 Codex 自动审批。请先关闭 providers.codex.autoApproval')
   }
   c.defaults.platform = current(c.defaults.platform)
   for (const [name, role] of Object.entries(c.roles)) {

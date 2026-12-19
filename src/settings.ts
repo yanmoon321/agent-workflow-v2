@@ -62,8 +62,12 @@ export async function settings(r: Repo, args: string[]) {
       const next = readLocal(r)
       const previous = key.endsWith('.platform') ? resolveConfig(r, next) : undefined
       if (op === 'unset') delete next[key]
-      else if (key === 'preferences.autoReview' && value === 'false') next[key] = false
-      else if (
+      else if (key === 'providers.codex.autoApproval' || key === 'preferences.autoReview') {
+        if (value !== 'false' && (value !== 'true' || key === 'preferences.autoReview'))
+          throw Error(key + ' 无效，请用 providers.codex.autoApproval true 或 false')
+        delete next['preferences.autoReview']
+        next['providers.codex.autoApproval'] = value === 'true'
+      } else if (
         [
           'preferences.stallMinutes',
           'preferences.rethinkAfter',

@@ -14,7 +14,7 @@ import { hostStatus, syncHost, manifest, prepareCodex, type Plan } from './hosts
 import { templateNames } from './docs.js'
 import { active, jobs, outstanding } from './jobs.js'
 import { prepareInstructions } from './managed-instructions.js'
-import { introduce } from './config-view.js'
+import { explainLegacyApproval, introduce } from './config-view.js'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { gitHooks } from './git-workflow.js'
@@ -227,6 +227,7 @@ function applyInstall(
     console.log('已卸载。自定义文件、任务报告和实际文档保留。')
   } else {
     save(m, json(plan))
+    if (action === 'update') explainLegacyApproval(r)
     if (!exists && action === 'init') introduce(r, config(r))
     if (host) console.log('主会话接入', host, hostStatus(r, host).state, '。宿主可能要求信任或重开会话。')
     console.log(

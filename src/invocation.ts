@@ -38,7 +38,7 @@ export function command(r: Repo, c: Config, j: Job, out: string, launcher: Launc
     readOnly: j.readOnly,
     model: j.model,
     effort: j.effort,
-    autoReview: c.preferences.autoReview,
+    autoApproval: c.providers.codex.autoApproval === true,
     agyMode: c.providers.agy.mode,
   })
   return [...launcher(p, r.state), ...args, prompt]
@@ -54,7 +54,7 @@ export function policyDigest(c: Config, j: Job) {
       instruction: rolePrompt(j.root, j.role),
       timeout: c.defaults.timeoutMinutes,
       retries: c.defaults.capacityRetries,
-      approval: !j.readOnly && providers.includes('codex') && c.preferences.autoReview,
+      approval: !j.readOnly && providers.includes('codex') && c.providers.codex.autoApproval === true,
       mode: !j.readOnly && providers.includes('agy') && c.providers.agy.mode,
     }),
   )

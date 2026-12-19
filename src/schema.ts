@@ -22,6 +22,7 @@ const route = z.strictObject({
 })
 const scoped = z.union([option, z.strictObject({ platform: id, value: option })]).optional()
 const limits = z.strictObject({ limit: positive.optional() })
+const codexOptions = limits.extend({ autoApproval: z.boolean().optional() })
 const agyOptions = limits.extend({ mode: z.enum(['inherit', 'auto', 'accept-edits']).optional() })
 const guards = z.strictObject({
   maxCriteria: positive.nullable().optional(),
@@ -63,7 +64,7 @@ export const projectSchema = z.strictObject({
       handoffReminder: z.boolean(),
       checkUpstream: z.boolean(),
       strictEvidence: z.boolean(),
-      autoReview: z.boolean(),
+      autoReview: z.boolean().describe('旧字段，已忽略。仅本机 providers.codex.autoApproval 可授权'),
       crossReview: list,
       independentReview: list,
       confirmTools: list,
@@ -78,7 +79,7 @@ export const localSchema = z
     guards,
     preferences: reminders.extend({ autoReview: z.literal(false).optional() }),
     providers: z
-      .object({ agy: agyOptions.optional() })
+      .object({ agy: agyOptions.optional(), codex: codexOptions.optional() })
       .catchall(limits)
       .refine((obj) => Object.keys(obj).every((k) => id.safeParse(k).success), '无效平台名'),
   })
@@ -87,8 +88,8 @@ export const localSchema = z
 // Parsed files may omit preferences and timeout. Effective settings have both.
 const effective = projectSchema.extend({
   defaults: defaults.extend({ timeoutMinutes: defaults.shape.timeoutMinutes.unwrap() }),
-  providers: z.record(id, agyOptions),
-  preferences: projectSchema.shape.preferences.required(),
+  providers: z.record(id, agyOptions.extend({ autoApproval: codexOptions.shape.autoApproval })),
+  preferences: projectSchema.shape.preferences.required().partial({ autoReview: true }),
 })
 export type Config = z.infer<typeof effective>
 export type Stage = keyof Config['checks']

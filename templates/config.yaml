@@ -78,4 +78,3 @@ preferences:
   stallMinutes: null
   confirmTools: []
   excludeDelivery: []
-  autoReview: false

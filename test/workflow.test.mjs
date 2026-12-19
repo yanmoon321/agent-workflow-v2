@@ -349,7 +349,7 @@ test('计划与启动之间的授权变化要求重新派发，不能沿用新�
     start: new Date().toISOString(),
     baseline: baseline(r, 'task.md'),
   }
-  c.preferences.autoReview = !c.preferences.autoReview
+  c.providers.codex.autoApproval = true
   job.policyDigest = policyDigest(c, job)
   put(r, job)
   let invoked = false

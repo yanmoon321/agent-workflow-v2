@@ -173,7 +173,7 @@ type LaunchOptions = {
   readOnly: boolean
   model?: string
   effort?: string
-  autoReview: boolean
+  autoApproval: boolean
   agyMode?: string
 }
 export function parameters(provider: Provider, state: string, options: LaunchOptions) {
@@ -185,7 +185,7 @@ export function parameters(provider: Provider, state: string, options: LaunchOpt
     args.push(
       'exec',
       '--ephemeral',
-      ...(!readOnly && options.autoReview
+      ...(!readOnly && options.autoApproval
         ? ['--approve-for-me']
         : ['-s', readOnly ? 'read-only' : 'workspace-write']),
       '-C',

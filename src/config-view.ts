@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import { thresholds } from './size.js'
-import { readLocal, projectYaml, localYaml, hasYaml, projectJson } from './yaml-config.js'
+import { readProject, readLocal, projectYaml, localYaml, hasYaml, projectJson } from './yaml-config.js'
 import { type Repo, asset, json } from './workspace.js'
 import { resolveConfig } from './config.js'
 import { rolePolicy } from './roles.js'
@@ -52,7 +52,15 @@ export function introduce(r: Repo, c: Config) {
   )
 }
 
+export function explainLegacyApproval(r: Repo) {
+  if (readProject(r).preferences?.autoReview === true)
+    console.warn(
+      '已忽略项目 preferences.autoReview。仅本机可用 agent-workflow config set providers.codex.autoApproval true 授权 Codex 写入自动审批。',
+    )
+}
+
 export async function showConfig(r: Repo, asJson: boolean, queryModels: boolean, value?: string) {
+  explainLegacyApproval(r)
   const shared = hasYaml(r) ? projectYaml(r.root) : projectJson(r.root),
     local = localYaml(r)
   const pathFor = (role: string) => asset(r.root, 'roles/' + role + '.md')
@@ -158,7 +166,9 @@ export async function showConfig(r: Repo, asJson: boolean, queryModels: boolean,
       console.log(id, d.source, d.model ?? '平台默认', d.effort ?? '', d.models.map((m) => m.id).join(', '))
     console.log('派发检查', { ...thresholds, ...c.guards })
     console.log(
-      'agy 写入模式',
+      'Codex 写入自动审批',
+      c.providers.codex.autoApproval,
+      '\nagy 写入模式',
       c.providers.agy.mode,
       '\n团队',
       shared,
