@@ -1,5 +1,5 @@
+import { workerId, childSession } from './actor.js'
 import { latest, handoffHint } from './handoff.js'
-import { childSession, launchError } from './native.js'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { file, asset, git, hash, json, meta, parse, save, text, type Repo } from './workspace.js'
@@ -121,13 +121,14 @@ type Input = {
   agent_id?: string
 }
 export function hook(r: Repo, c: Config, i: Input) {
+  const worker = childSession(i) || !!workerId()
   const event = i.hook_event_name
   const context = (additionalContext: string) => ({
     hookSpecificOutput: { hookEventName: event, additionalContext },
   })
   const session = hash(r.root + '\0' + (i.session_id || ''))
   const ticket = path.join(r.state, 'confirm', session + '.json')
-  if (event === 'UserPromptSubmit' && i.session_id && !i.agent_id) {
+  if (event === 'UserPromptSubmit' && i.session_id && !worker) {
     const code = i.prompt?.trim().match(/^@workflow approve ([0-9a-f]{12})$/)?.[1]
     if (code && fs.existsSync(ticket)) {
       const t = parse(ticket)
@@ -143,11 +144,6 @@ export function hook(r: Repo, c: Config, i: Input) {
     const deny = (permissionDecisionReason: string) => ({
       hookSpecificOutput: { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason },
     })
-    if (/^(Agent|spawn_agent)$/.test(i.tool_name || '')) {
-      if (process.env.AGENT_WORKFLOW_WORKER || childSession(i)) return deny('执行者不能递归派发')
-      const reason = launchError(r, c, 'codex', i)
-      if (reason) return deny(reason)
-    }
     if (
       /^(send_input|SendMessage)$/.test(i.tool_name || '') &&
       c.guards.subagentContextTokens != null &&
@@ -157,7 +153,7 @@ export function hook(r: Repo, c: Config, i: Input) {
     )
       return deny('上下文达到上限，请另开子任务，或写明续用理由。')
     if (c.preferences.confirmTools.includes(i.tool_name || '')) {
-      if (!i.session_id || i.agent_id || process.env.AGENT_WORKFLOW_WORKER)
+      if (!i.session_id || worker)
         return deny('该操作需要主会话确认')
       const key = hash(json([i.tool_name, t]))
       const old = fs.existsSync(ticket) ? parse(ticket) : null
@@ -179,14 +175,13 @@ export function hook(r: Repo, c: Config, i: Input) {
   if (
     event === 'PreCompact' &&
     c.preferences.handoffReminder &&
-    !i.agent_id &&
-    !process.env.AGENT_WORKFLOW_WORKER
+    !worker
   ) {
     save(path.join(r.state, 'handoff', hash(r.root)), String(Date.now()))
     return { systemMessage: '即将压缩上下文。恢复后请核对后台状态并整理交接。' }
   }
   if (event === 'SessionStart') {
-    if (process.env.AGENT_WORKFLOW_WORKER) return context('只执行收到的任务书，不接手其他任务。')
+    if (worker) return context('只执行收到的任务书，不接手其他任务。')
     return context(
       '主会话偏好 ' +
         (c.preferences.coordinator || '沿用宿主') +
@@ -198,7 +193,7 @@ export function hook(r: Repo, c: Config, i: Input) {
         '以本轮用户要求为准。',
     )
   }
-  if (!i.session_id || i.agent_id || process.env.AGENT_WORKFLOW_WORKER) return {}
+  if (!i.session_id || worker) return {}
   const state = path.join(r.state, 'docs', hash(r.root + '\0' + i.session_id) + '.json')
   if (event === 'UserPromptSubmit') {
     const prompt = (i.prompt || '').trim()

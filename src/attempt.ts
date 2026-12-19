@@ -1,3 +1,4 @@
+import { workerEnv } from './actor.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
@@ -10,6 +11,7 @@ const runner = fileURLToPath(new URL('./windows-runner.js', import.meta.url))
 
 // One temporary directory and process scope per attempt, including retries and fallback.
 export function startAttempt(
+  worker: string,
   exe: string,
   args: string[],
   cwd: string,
@@ -32,7 +34,7 @@ export function startAttempt(
       windowsHide: true,
       stdio: [input ? 'pipe' : 'ignore', output, log, ...(windows ? ['ipc' as const] : [])],
       detached: !windows,
-      env: { ...process.env, TMPDIR: dir, TEMP: dir, TMP: dir },
+      env: { ...workerEnv(worker), TMPDIR: dir, TEMP: dir, TMP: dir },
     })
     child.on('message', (message: { unscoped?: boolean }) => {
       if (message.unscoped) warn('本机无法建立独立进程组，请核对本次任务的临时服务。')

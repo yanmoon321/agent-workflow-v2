@@ -1,3 +1,4 @@
+import { workerId } from './actor.js'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { parse } from 'yaml'
@@ -43,7 +44,7 @@ export function handoffHint(r: Repo, c: Config) {
   }
 }
 export function prepare(r: Repo, c: Config, title: string, now = new Date()) {
-  if (process.env.AGENT_WORKFLOW_WORKER) throw Error('由主会话整理交接')
+  if (workerId()) throw Error('由主会话整理交接')
   const topic = title.trim().replace(/\s+/g, '-')
   if (!/^[\p{L}\p{N}_-]+$/u.test(topic)) throw Error('请使用简短主题，限文字、数字、连字符和下划线')
   const pad = (v: number) => String(v).padStart(2, '0')

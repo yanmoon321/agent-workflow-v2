@@ -12,6 +12,7 @@ import { config } from '../dist/config.js'
 import { worker, run } from '../dist/dispatch.js'
 import { validateConfig } from '../dist/config.js'
 import { templates } from '../dist/workspace.js'
+import { hostHook } from '../dist/session.js'
 import { hook, validate, notes } from '../dist/docs.js'
 import { install as originalInstall, check } from '../dist/install.js'
 
@@ -108,7 +109,7 @@ test('通用内置派发须引用正式任务书，保留不可拆分说明并�
   install(r, 'init', [])
   const c = config(r.root)
   const task = Array.from({ length: 8 }, (_, i) => '- A' + (i + 1) + '：验证').join('\n')
-  const pre = (tool_name, tool_input) => hook(r, c, { hook_event_name: 'PreToolUse', tool_name, tool_input })
+  const pre = (tool_name, tool_input) => hostHook(r, c, 'codex', { hook_event_name: 'PreToolUse', tool_name, tool_input }, true)
   assert.equal(pre('spawn_agent', { message: task }).hookSpecificOutput.permissionDecision, 'deny')
   const ref = '.agent-workflow/tasks/dev.md'
   const message = '任务书：' + ref

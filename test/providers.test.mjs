@@ -532,3 +532,16 @@ test('同平台的只读任务组遵守用户上限，部分失败仍能收回�
   assert.match(aw('wait', good.id), /received/)
   aw('done', good.id)
 })
+
+test('doctor 区分标准双事件、扩展六事件和缺失事件', (t) => {
+  const { aw, fail, root, install, write } = fixture(t, [], ['--host','codex'])
+  install('agent-workflow')
+  assert.match(aw('doctor'), /Codex Hooks:.*已配置/)
+  aw('update', '--codex-hooks')
+  assert.match(aw('doctor'), /Codex Hooks:.*已配置/)
+  const f = '.codex/hooks.json'
+  const obj = JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'))
+  delete obj.hooks.Stop
+  write(f, JSON.stringify(obj))
+  assert.match(fail('doctor'), /缺少 Hook Stop/)
+})

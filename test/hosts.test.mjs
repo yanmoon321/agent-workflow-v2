@@ -347,3 +347,12 @@ test('旧 Codex 可选钩子升级后保持单份，写入拦截与现有确认�
   aw('uninstall')
   assert.ok(!fs.existsSync(f(item.host.path)))
 })
+
+test('旧 Codex 钩子同样识别子会话和驼峰工具字段', (t) => {
+  const { aw, call } = project(t)
+  aw('init','--codex-hooks')
+  const invoke = (event) => JSON.parse(call(['hook'], JSON.stringify(event)))
+  const native = { hookEventName: 'PreToolUse', toolName: 'spawn_agent', tool_input: {} }
+  assert.equal(invoke(native).hookSpecificOutput?.permissionDecision, 'deny')
+  assert.deepEqual(invoke({hook_event_name:'PreCompact', session_id:'a', subagent_id:'b'}), {})
+})

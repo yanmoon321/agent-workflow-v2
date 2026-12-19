@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { workerId } from './actor.js'
 import { checkParallel } from './ownership.js'
 import { assess } from './authority.js'
 import { hasConfig } from './yaml-config.js'
@@ -6,22 +7,21 @@ import { latest, prepare } from './handoff.js'
 import { backlog, checkTask, practice } from './policy.js'
 import { status, overview } from './job-query.js'
 import { transition } from './dispatch.js'
-import { guide, cometVersion, cometBin, official } from './comet.js'
+import { guide, official } from './comet.js'
 import { settings } from './settings.js'
-import { adapter, builtin } from './providers.js'
+import { doctor } from './doctor.js'
 import { setup } from './setup.js'
 import * as fs from 'node:fs'
-import { spawnSync } from 'node:child_process'
-import { type Repo, repo, file, meta, text, asset } from './workspace.js'
-import { roleReadOnly, config } from './config.js'
+import { type Repo, repo, file, text, asset } from './workspace.js'
+import { config } from './config.js'
 import { type Stage } from './schema.js'
 import { hostArg } from './host-context.js'
 import { launchTools, hostStatus } from './hosts.js'
-import { briefing, hostHook } from './session.js'
+import { briefing, hostHook, toolName } from './session.js'
 import { ensureHost } from './install.js'
 import { handoffPrompt, notes, validate } from './docs.js'
 import { check, install, worktree } from './install.js'
-import { worker, inspectJob, run, executable } from './dispatch.js'
+import { worker, inspectJob, run } from './dispatch.js'
 
 const [action, ...args] = process.argv.slice(2)
 async function main() {
@@ -58,7 +58,7 @@ async function main() {
     }
     // Resolving auto for a native launch must not depend on a separate CLI being installed.
     const host = h ?? 'codex'
-    const tool = event.tool_name ?? event.toolName ?? event.toolCall?.name ?? event.tool
+    const tool = toolName(event)
     const out = hostHook(r, config(r, launchTools(host).includes(tool) ? host : undefined), host, event, !h)
     if (h === 'kiro' && typeof out !== 'string' && 'block' in out) {
       console.error(out.block)
@@ -112,7 +112,7 @@ async function main() {
     if (ensure && args.some((a) => a !== '--json'))
       throw Error('用法 agent-workflow ensure [--host ID] [--json]')
     if (ensure) {
-      if (process.env.AGENT_WORKFLOW_WORKER) throw Error('执行者不管理项目接入')
+      if (workerId()) throw Error('执行者不管理项目接入')
       args.push('--active')
       extra.instructions = briefing(r, config(r))
     }
@@ -155,121 +155,8 @@ async function main() {
   if (['reflect', 'correct', 'no-prose'].includes(action)) return practice(r, action)
   if (action === 'backlog') return backlog(r, args)
   switch (action) {
-    case 'doctor': {
-      console.log('agy 写入模式', c.providers.agy.mode)
-      console.log(
-        'Git:',
-        r.root,
-        '\nNode:',
-        process.version,
-        '\n默认平台:',
-        c.defaults.platform,
-        '备用:',
-        c.defaults.fallback ?? '关闭',
-      )
-      const issues: string[] = []
-      const enabled = new Set([
-        c.defaults.platform,
-        c.defaults.fallback,
-        ...Object.values(c.roles).flatMap((x) => [x.platform, x.fallback]),
-      ])
-      for (const p of enabled) {
-        if (!p) continue
-        if (p === 'auto') {
-          console.log('未检测到外部执行平台，请主会话核对原生子代理和角色要求，再按项目指引处理')
-          continue
-        }
-        let cmd: string[]
-        try {
-          cmd = executable(p, r.state)
-          if (!builtin(p)) {
-            const spec = adapter(r.state, p)
-            console.log(p, spec.executable)
-            if (
-              !spec.readOnlyArgs &&
-              Object.entries(c.roles).some(
-                ([name, x]) => (x.platform ?? c.defaults.platform) === p && roleReadOnly(name, x),
-              )
-            )
-              issues.push(p + ' 缺少 readOnlyArgs')
-            continue
-          }
-        } catch (e) {
-          issues.push((e as Error).message)
-          continue
-        }
-        const [exe, ...extra] = cmd
-        const result = spawnSync(exe, [...extra, '--version'], {
-          encoding: 'utf8',
-          timeout: 8000,
-          windowsHide: true,
-        })
-        if (result.status !== 0) issues.push('无法读取版本 ' + p)
-        console.log(
-          p,
-          '按角色设置或沿用 CLI 默认模型',
-          result.status === 0 ? result.stdout.trim().split('\n')[0] : 'CLI 不可用',
-        )
-      }
-      const found = spawnSync(process.platform === 'win32' ? 'where.exe' : 'which', ['agent-workflow'], {
-        windowsHide: true,
-        encoding: 'utf8',
-      })
-      console.log(
-        '命令入口:',
-        found.status === 0 ? '已找到' : '当前 PATH 未找到 agent-workflow，使用钩子需配置 PATH',
-      )
-      const hooks = file(r.root, '.codex/hooks.json')
-      console.log(
-        'Codex Hooks:',
-        fs.existsSync(hooks) && text(hooks).includes('agent-workflow hook')
-          ? '已配置，信任状态请用 /hooks 核实'
-          : '未配置',
-      )
-      const hasHooks = fs.existsSync(hooks) && text(hooks).includes('agent-workflow hook')
-      if (hasHooks && found.status !== 0) issues.push('请确认 CLI 位于 Hook 进程的 PATH')
-      const actual = fs.existsSync(hooks) ? JSON.parse(text(hooks)).hooks : {}
-      if (hasHooks)
-        for (const name of [
-          'PreToolUse',
-          'PreCompact',
-          'UserPromptSubmit',
-          'SessionStart',
-          'Stop',
-          'SubagentStart',
-        ]) {
-          if (
-            !actual?.[name]?.some((x: any) => x.hooks?.some((v: any) => v.command === 'agent-workflow hook'))
-          )
-            issues.push('缺少 Hook ' + name)
-        }
-      for (const tool of c.preferences.confirmTools) {
-        if (
-          !actual?.PreToolUse?.some(
-            (g: any) =>
-              g.hooks?.some((h: any) => h.command === 'agent-workflow hook') &&
-              (!g.matcher || new RegExp(g.matcher).test(tool)),
-          )
-        )
-          issues.push('请执行 update --codex-hooks 以注册工具 ' + tool)
-      }
-      console.log('Comet CLI ' + cometVersion, cometBin)
-      for (const [stage, commands] of Object.entries(c.checks)) {
-        for (const [exe] of commands ?? []) {
-          if (
-            spawnSync(process.platform === 'win32' ? 'where.exe' : 'which', [exe], {
-              cwd: r.root,
-              windowsHide: true,
-            }).status !== 0 &&
-            !fs.existsSync(exe)
-          )
-            issues.push(stage + ' 找不到命令 ' + exe)
-        }
-      }
-      for (const issue of issues) console.warn(issue)
-      if (issues.length) process.exitCode = 1
-      return
-    }
+    case 'doctor':
+      return doctor(r, c)
     case 'worktree':
       return worktree(
         r,

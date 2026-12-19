@@ -54,6 +54,20 @@ export function launchTools(host: Host) {
       return []
   }
 }
+export const events = ['PreCompact', 'UserPromptSubmit', 'Stop', 'SubagentStart', 'PreToolUse', 'SessionStart']
+export const cmd = 'agent-workflow hook'
+const legacyMatcher = '^(Agent|spawn_agent|send_input|SendMessage)$'
+export const toolMatcher = (tools: string[]) =>
+  '^(' +
+  [...new Set(['Agent', 'spawn_agent', 'send_input', 'SendMessage', ...toolNames, ...shells, ...tools])].join(
+    '|',
+  ) +
+  ')$'
+export const group = (key: string, matcher = legacyMatcher) => ({
+  ...(key === 'PreToolUse' ? { matcher } : {}),
+  hooks: [{ type: 'command', command: cmd, timeout: 15 }],
+})
+
 const tag = 'agent-workflow'
 const command = (host: Host) => 'agent-workflow hook --host ' + host
 const pair = (host: Host, filter?: string) => {
@@ -148,6 +162,30 @@ function read(r: Repo, h: Host) {
     state = 'disabled'
   return { dst, source, obj, group, key, wanted, missing, state }
 }
+// Confirmation and document hooks are installed only by --codex-hooks.
+function legacyGroups(hooks: any, event: string) {
+  return (hooks?.[event] ?? []).filter((g: any) => g.enabled !== false &&
+    g.hooks?.some((a: any) => a.command === cmd && a.enabled !== false))
+}
+
+export function codexDiagnostics(r: Repo, confirmTools: string[]) {
+  const m = file(r.root, meta + '/install.json')
+  const plan: Plan = fs.existsSync(m) ? parse(m) : {}
+  const status = hostStatus(r, 'codex')
+  const issues: string[] = []
+  const { group: hooks } = read(r, 'codex')
+  const extended = plan.codex || events.some((name) => legacyGroups(hooks, name).length)
+  if (extended)
+    for (const name of events)
+      if (!legacyGroups(hooks, name).length) issues.push('缺少 Hook ' + name)
+  if (status.state === 'disabled' || status.state === 'customized')
+    issues.push('请核对 Codex 钩子 ' + status.state)
+  for (const tool of confirmTools)
+    if (!legacyGroups(hooks, 'PreToolUse').some((g: any) => !g.matcher || new RegExp(g.matcher).test(tool)))
+      issues.push('请执行 update --codex-hooks 以注册工具 ' + tool)
+  return { configured: status.state === 'installed', issues }
+}
+
 export function hostStatus(r: Repo, h: Host) {
   try {
     const m = file(r.root, meta + '/install.json')
@@ -168,11 +206,7 @@ export function hostStatus(r: Repo, h: Host) {
         state = 'disabled'
       if (
         state !== 'disabled' &&
-        ['SessionStart', 'PreToolUse'].every((k) =>
-          hooks[k]?.some((g: any) =>
-            g.hooks?.some((a: any) => a.command === 'agent-workflow hook' && a.enabled !== false),
-          ),
-        )
+        ['SessionStart', 'PreToolUse'].every((k) => legacyGroups(hooks, k).length)
       )
         state = 'installed'
     }

@@ -1,3 +1,4 @@
+import { workerId } from './actor.js'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { config } from './config.js'
@@ -55,7 +56,7 @@ function placeholder(value: string) {
   )
 }
 export function assess(r: Repo, args: string[]) {
-  if (process.env.AGENT_WORKFLOW_WORKER) throw Error('执行者不得代替主会话判断规模')
+  if (workerId()) throw Error('执行者不得代替主会话判断规模')
   const [key, mode, goal, work, reason, ...names] = args.map((x) => x.trim())
   if (!/^[a-f0-9]{24}$/.test(key) || !['direct', 'extend'].includes(mode) || !names.length)
     throw Error(example('<会话编号>'))

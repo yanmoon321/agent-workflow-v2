@@ -1,3 +1,4 @@
+import { workerId, workerEnv } from './actor.js'
 import { disjoint, inWorktree, ownership, pendingConflict } from './ownership.js'
 import { platformId } from './yaml-config.js'
 import { active, cancelFile, folder, jobs, put, readJob, record, report, workerLost, type Job } from './jobs.js'
@@ -218,7 +219,7 @@ function preview({ job, settings }: Plan, group: boolean, wait: boolean) {
 export function run(
   r: Repo, c: Config, role: string, task: string, flags: string[], previous?: Job,
 ) {
-  if (process.env.AGENT_WORKFLOW_WORKER) throw Error('禁止递归派发')
+  if (workerId()) throw Error('禁止递归派发')
   if (!Object.hasOwn(c.roles, role) || !task)
     throw Error('用法：run <角色> <项目内任务书路径> [--host ID] [--platform ID] [--model ID] [--readonly] [--dry-run]')
   const tasks = [task]
@@ -313,7 +314,7 @@ function launch({ tree: r, settings: c, job, previous }: Plan, waitForReport: bo
           detached: true,
           windowsHide: true,
           stdio: ['ignore', 'ignore', boot],
-          env: { ...process.env, AGENT_WORKFLOW_WORKER: id },
+          env: workerEnv(id),
         })
       } finally {
         fs.closeSync(boot)
@@ -331,13 +332,8 @@ function launch({ tree: r, settings: c, job, previous }: Plan, waitForReport: bo
   return id
 }
 async function foreground(r: Repo, id: string) {
-  process.env.AGENT_WORKFLOW_WORKER = id
-  try {
-    await worker(r, id, executable, true)
-    await inspectJob(r, id)
-  } finally {
-    delete process.env.AGENT_WORKFLOW_WORKER
-  }
+  await worker(r, id, executable, true)
+  await inspectJob(r, id)
   return id
 }
 
@@ -370,7 +366,7 @@ async function attempt(r: Repo, c: Config, j: Job, launcher: Launcher, check: (n
     let cancelled = false,
       killAt = 0
     if (j.provider !== 'codex') output = fs.openSync(candidate, 'wx', 0o600)
-    scope = startAttempt(exe, args, r.root, !byArgument, output, fd, warn)
+    scope = startAttempt(j.id, exe, args, r.root, !byArgument, output, fd, warn)
     const ch = scope.child
     const code = await new Promise<number | null>((resolve, reject) => {
       const limit = c.defaults.timeoutMinutes
@@ -451,7 +447,7 @@ export async function worker(r: Repo, id: string, launcher: Launcher = executabl
   const f = record(r, id)
   for (let n = 0; n < 100 && !fs.existsSync(f); n++) await delay(50)
   const j = readJob(f)
-  if (j.pid !== process.pid || j.status !== 'running' || process.env.AGENT_WORKFLOW_WORKER !== id)
+  if (j.pid !== process.pid || j.status !== 'running' || (!foreground && workerId() !== id))
     throw Error('任务身份不符')
   try {
     const c = config(r)
@@ -564,7 +560,7 @@ export function transition(r: Repo, c: Config, action: string, id: string, args:
   const p = c.preferences
   const asJson = action === 'done' && args.includes('--json')
   if (asJson) args = args.filter((value) => value !== '--json')
-  const worker = !!process.env.AGENT_WORKFLOW_WORKER
+  const worker = !!workerId()
   if (worker) throw Error('执行者不能改变任务状态')
   if (read().binding) throw Error('请用创建这条记录的旧版本处理该任务')
   if (action === 'retry') {

@@ -1,7 +1,8 @@
+import { workerId, childSession } from './actor.js'
 import { handoffHint } from './handoff.js'
 import { active, byStart, displayedStatus, jobs, pending as isPending } from './jobs.js'
 import { hook } from './docs.js'
-import { childSession, launchError } from './native.js'
+import { launchError } from './native.js'
 import { type Host } from './host-context.js'
 import { launchTools, observed, shells, toolNames } from './hosts.js'
 import * as path from 'node:path'
@@ -79,12 +80,17 @@ function deny(h: Host, reason: string) {
       }
   }
 }
+export function toolName(event: any) {
+  return event.tool_name ?? event.toolName ?? event.toolCall?.name ?? event.tool
+}
 export function hostHook(r: Repo, c: Config, h: Host, i: any, legacy = false) {
   const ev = String(
     i.hook_event_name ?? i.hookEventName ?? i.eventName ?? i.event ?? i.trigger ?? '',
   ).toLowerCase()
+  if (legacy && (ev === 'pretooluse' || ev === 'beforetool'))
+    i = { ...i, hook_event_name: 'PreToolUse', tool_name: toolName(i), tool_input: toolArguments(i) }
   const child = childSession(i)
-  const worker = !!process.env.AGENT_WORKFLOW_WORKER || child
+  const worker = !!workerId() || child
   if (ev === 'sessionstart' || ev === 'agentspawn') {
     if (worker) return context(h, workerRule)
     try {
@@ -110,13 +116,12 @@ export function hostHook(r: Repo, c: Config, h: Host, i: any, legacy = false) {
     )
   }
   if (ev === 'pretooluse' || ev === 'beforetool') {
-    const name = i.tool_name ?? i.toolName ?? i.toolCall?.name ?? i.tool
+    const name = toolName(i)
     if (launchTools(h).includes(name)) {
       if (worker) return deny(h, '执行者不得递归派发。请向主会话报告依赖。')
-      if (!legacy) {
-        const reason = launchError(r, c, h, i)
-        return reason ? deny(h, reason) : {}
-      }
+      const reason = launchError(r, c, h, i)
+      if (reason) return deny(h, reason)
+      if (!legacy) return {}
     }
     const shell = shells.includes(name)
     if (
@@ -133,9 +138,9 @@ export function hostHook(r: Repo, c: Config, h: Host, i: any, legacy = false) {
       const reason = locked(r.state, () => {
         const history = jobs(r)
         const running = history.filter((j) => j.root === r.root && active(j))
-        const workerId = process.env.AGENT_WORKFLOW_WORKER
-        if (workerId) {
-          const job = running.find((j) => j.id === workerId)
+        const id = workerId()
+        if (id) {
+          const job = running.find((j) => j.id === id)
           if (!job) return '执行身份未关联当前工作树中运行的任务。'
           if (job.readOnly) return '此任务只读，请返回核查结果。'
           if (!job.owns?.length) return

@@ -1,3 +1,4 @@
+import { workerId } from './actor.js'
 import { thresholds } from './size.js'
 import {
   data,
@@ -85,7 +86,7 @@ export async function settings(r: Repo, args: string[]) {
   const pathFor = (role: string) => asset(r.root, 'roles/' + role + '.md')
   if (op !== 'show')
     locked(r.state, () => {
-      if (process.env.AGENT_WORKFLOW_WORKER) throw Error('执行者不能修改配置')
+      if (workerId()) throw Error('执行者不能修改配置')
       if ((op === 'platform' || op === 'executor') && key && !rest.length) {
         const id = value ? key : 'generic'
         if (!validName(id) || builtin(id)) throw Error('自定义名称无效或与内置平台冲突 ' + id)

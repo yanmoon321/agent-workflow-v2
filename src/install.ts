@@ -1,3 +1,4 @@
+import { workerId } from './actor.js'
 import {
   upgradePlatformKeys,
   hasConfig,
@@ -10,7 +11,7 @@ import {
 } from './yaml-config.js'
 import type { Host } from './host-context.js'
 import { hostArg, hosts } from './host-context.js'
-import { hostStatus, syncHost, shells, toolNames } from './hosts.js'
+import { hostStatus, syncHost, group, cmd, events, toolMatcher } from './hosts.js'
 import { snapshot } from './runtime.js'
 import { active, jobs, pending } from './jobs.js'
 import { rule } from './session.js'
@@ -22,19 +23,6 @@ import { roleDefaults, config } from './config.js'
 import { type Repo, file, git, text, parse, hash, save, json, meta, locked, templates } from './workspace.js'
 import { type Stage, type Config, stages, jsonSchema } from './schema.js'
 
-const events = ['PreCompact', 'UserPromptSubmit', 'Stop', 'SubagentStart', 'PreToolUse', 'SessionStart']
-const cmd = 'agent-workflow hook'
-const oldMatcher = '^(Agent|spawn_agent|send_input|SendMessage)$'
-const toolMatcher = (tools: string[]) =>
-  '^(' +
-  [...new Set(['Agent', 'spawn_agent', 'send_input', 'SendMessage', ...toolNames, ...shells, ...tools])].join(
-    '|',
-  ) +
-  ')$'
-const group = (key: string, matcher = oldMatcher) => ({
-  ...(key === 'PreToolUse' ? { matcher } : {}),
-  hooks: [{ type: 'command', command: cmd, timeout: 15 }],
-})
 const begin = '<!-- agent-workflow:start -->',
   end = '<!-- agent-workflow:end -->'
 const previousBlock =
@@ -186,7 +174,7 @@ function migrateState(r: Repo) {
 export function install(r: Repo, action: string, args: string[], initial?: Config, claudeSkill = false) {
   const host = hostArg(args, action === 'init')
   r = { ...r, host }
-  if (process.env.AGENT_WORKFLOW_WORKER) throw Error('执行者不管理项目接入')
+  if (workerId()) throw Error('执行者不管理项目接入')
   const m = file(r.root, manifest),
     agents = file(r.root, 'AGENTS.md'),
     hooks = file(r.root, '.codex/hooks.json')
@@ -394,7 +382,7 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
   }
 }
 export function ensureHost(r: Repo, host: Parameters<typeof syncHost>[1]) {
-  if (process.env.AGENT_WORKFLOW_WORKER) throw Error('执行者不管理项目接入')
+  if (workerId()) throw Error('执行者不管理项目接入')
   const m = file(r.root, manifest)
   if (!fs.existsSync(m)) throw Error('请先运行 agent-workflow init')
   const status = hostStatus(r, host)

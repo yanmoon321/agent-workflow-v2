@@ -10,14 +10,6 @@ import { toolArguments } from './write-intent.js'
 
 // A launch event describes this invocation only. Do not look for siblings,
 // infer other launches from the filesystem or create external job records.
-export function childSession(i: any): boolean {
-  return !!(
-    i.agent_id ||
-    i.subagent_id ||
-    (i.rootConversationId && i.conversationId && i.rootConversationId !== i.conversationId)
-  )
-}
-
 function readOnlyType(r: Repo, host: Host, args: any) {
   if (host === 'agy') return args.TypeName === 'research'
   if (host !== 'claude' || !['Explore', 'Plan'].includes(args.subagent_type)) return false
