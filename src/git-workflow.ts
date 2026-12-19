@@ -45,7 +45,8 @@ export function check(r: Repo, c: Config, stage: Stage, input = '') {
       (n) =>
         n === 'AGENTS.md' ||
         n === meta + '/WORKFLOW.md' ||
-        ([records.notes, records.legacyNotes].some((dir) => n.startsWith(dir + '/')) && n.endsWith('.md')),
+        /^\.(?:agents|claude)\/skills\/agent-workflow\/(?:SKILL|references\/[^/]+)\.md$/.test(n) ||
+        ([records.notes, ...records.legacyNotes].some((dir) => n.startsWith(dir + '/')) && n.endsWith('.md')),
     )) {
       const content = git(r.root, 'show', ':' + f)
       if (Buffer.byteLength(content) > c.documents.noteBudgetKiB * 1024) throw Error(f + ' 超出文档容量')

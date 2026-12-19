@@ -13,7 +13,8 @@ import {
 import { hostArg, hosts, files, type Host } from './host-context.js'
 import { hostStatus, syncHost, manifest, prepareCodex, type Plan } from './hosts.js'
 import { templateNames } from './docs.js'
-import { active, jobs, outstanding } from './jobs.js'
+import { migrateState, withInstallationLock } from './state-upgrade.js'
+import { outstanding } from './jobs.js'
 import { prepareInstructions } from './managed-instructions.js'
 import { explainLegacyApproval, introduce } from './config-view.js'
 import * as fs from 'node:fs'
@@ -32,7 +33,7 @@ import {
   json,
   meta,
   locked,
-  templates,
+  skill,
   records,
 } from './workspace.js'
 import { type Config, jsonSchema } from './schema.js'
@@ -45,16 +46,25 @@ const assets: Record<string, string> = {
       'roles/' + k + '.md',
     ]),
   ),
-  [meta + '/WORKFLOW.md']: 'WORKFLOW.md',
-  ...Object.fromEntries(templateNames.map((x) => [meta + '/templates/' + x + '.md', x + '.md'])),
+  ...Object.fromEntries(
+    templateNames.map((x) => [meta + '/templates/' + x + '.md', 'templates/' + x + '.md']),
+  ),
 }
 const skillBase = (host?: Host) => (host === 'claude' ? '.claude' : '.agents') + '/skills/agent-workflow/'
-const skillAssets = ['SKILL.md', 'agents/openai.yaml']
+const skillAssets = () => [
+  'SKILL.md',
+  'agents/openai.yaml',
+  ...fs
+    .readdirSync(path.join(skill, 'references'))
+    .filter((n) => n.endsWith('.md'))
+    .sort()
+    .map((n) => 'references/' + n),
+]
 function syncSkill(r: Repo, plan: Plan, host?: Host, remove = false) {
   const base = skillBase(host)
   const main = file(r.root, base + 'SKILL.md')
   if (!remove && fs.existsSync(main) && !plan.assets[base + 'SKILL.md']) return
-  for (const name of skillAssets) {
+  for (const name of skillAssets()) {
     const rel = base + name,
       dst = file(r.root, rel)
     const existing = fs.existsSync(dst) ? text(dst).replace(/\r\n/g, '\n') : undefined
@@ -66,29 +76,11 @@ function syncSkill(r: Repo, plan: Plan, host?: Host, remove = false) {
       if (existing !== undefined && plan.assets[rel]) fs.unlinkSync(dst)
       continue
     }
-    const body = text(path.resolve(templates, '../skills/agent-workflow', name)).replace(/\r\n/g, '\n')
+    const body = text(file(skill, name)).replace(/\r\n/g, '\n')
     if (existing !== body) save(dst, body)
     plan.assets[rel] = hash(body)
   }
 }
-// Copy durable data once. Old versions keep their originals, never live locks or approval tickets.
-function migrateState(r: Repo) {
-  const state = path.join(r.shared, 'agent-workflow')
-  const marker = path.join(r.state, 'migrated')
-  if (!fs.lstatSync(state, { throwIfNoEntry: false })?.isDirectory() || fs.existsSync(marker)) return
-  if (jobs({ ...r, state }).some(active)) throw Error('旧版派发仍在运行，结束后再更新')
-  for (const name of ['local.json', 'executor.json', 'executors.json', 'runs', 'hosts']) {
-    const src = path.join(state, name)
-    if (!fs.existsSync(src)) continue
-    fs.cpSync(src, file(r.state, name), {
-      recursive: true,
-      force: false,
-      filter: (f) => !fs.lstatSync(f).isSymbolicLink(),
-    })
-  }
-  save(marker, '2.4.1\n')
-}
-
 function upgradeConfig(r: Repo, initial?: Config) {
   const project = hasYaml(r) ? undefined : (initial ?? readProject(r))
   if (project) {
@@ -112,10 +104,18 @@ function upgradeConfig(r: Repo, initial?: Config) {
 }
 
 function syncAssets(r: Repo, plan: Plan, remove: boolean, cfg?: Config) {
-  const entries = assets
-  for (const name of Object.keys(entries)) file(r.root, name)
-  for (const [name, src] of Object.entries(entries)) {
-    if (!remove && !plan.full && !['config.schema.json', 'WORKFLOW.md'].includes(src)) continue
+  const legacy = meta + '/WORKFLOW.md'
+  if (plan.assets[legacy]) {
+    const f = file(r.root, legacy)
+    if (fs.existsSync(f)) {
+      if (hash(text(f).replace(/\r\n/g, '\n')) === plan.assets[legacy]) fs.unlinkSync(f)
+      else console.warn('保留已修改的旧指引，请核对并合并项目规则 ' + legacy)
+    }
+    delete plan.assets[legacy]
+  }
+  for (const name of Object.keys(assets)) file(r.root, name)
+  for (const [name, src] of Object.entries(assets)) {
+    if (!remove && !plan.full && src !== 'config.schema.json') continue
     if (cfg && src.startsWith('roles/') && !Object.hasOwn(cfg.roles, path.basename(src, '.md'))) continue
     const dst = file(r.root, name)
     if (fs.existsSync(dst)) {
@@ -130,7 +130,7 @@ function syncAssets(r: Repo, plan: Plan, remove: boolean, cfg?: Config) {
       }
     } else if (remove) continue
     const content =
-      src === 'config.schema.json' ? jsonSchema() : text(path.join(templates, src)).replace(/\r\n/g, '\n')
+      src === 'config.schema.json' ? jsonSchema() : text(file(skill, 'assets/' + src)).replace(/\r\n/g, '\n')
     if (!fs.existsSync(dst) || hash(content) !== plan.assets[name]) save(dst, content)
     plan.assets[name] = hash(content)
   }
@@ -139,7 +139,12 @@ function syncAssets(r: Repo, plan: Plan, remove: boolean, cfg?: Config) {
 export function install(r: Repo, action: string, args: string[], initial?: Config, claudeSkill = false) {
   const host = hostArg(args, action === 'init')
   if (workerId()) throw Error('执行者不管理项目接入')
-  return locked(r.state, () => applyInstall({ ...r, host }, action, args, initial, claudeSkill))
+  if (args.some((x) => !['--git-hooks', '--full', '--codex-hooks'].includes(x))) throw Error('未知安装选项')
+  if (action !== 'init' && !fs.existsSync(file(r.root, manifest)))
+    throw Error('未初始化，请先运行 agent-workflow init')
+  return withInstallationLock(r, action, (current) =>
+    applyInstall({ ...current, host }, action, args, initial, claudeSkill),
+  )
 }
 
 function applyInstall(
@@ -155,8 +160,6 @@ function applyInstall(
     hooks = file(r.root, files.codex)
   const exists = fs.existsSync(m),
     remove = action === 'uninstall'
-  if (!exists && action !== 'init') throw Error('未初始化，请先运行 agent-workflow init')
-  if (args.some((x) => !['--git-hooks', '--full', '--codex-hooks'].includes(x))) throw Error('未知安装选项')
   const plan: Plan = exists
     ? parse(m)
     : {
@@ -200,6 +203,7 @@ function applyInstall(
   if (!remove && exists) {
     migrateIndex(r)
     delete plan.assets[records.legacyIndex]
+    delete plan.assets['docs/BACKLOG.md']
   }
   if (!remove) upgradeConfig(r, initial)
   syncAssets(r, plan, remove, cfg)

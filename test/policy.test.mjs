@@ -73,9 +73,9 @@ test('任务书引用、模块变更、待办和复盘', async (t) => {
   save(f('task.md'), 'different')
   assert.match(call(['notes', '--changed']).stdout, /module check/)
   backlog(r, ['add', 'later'])
-  const id = text(f('workflow/BACKLOG.md')).match(/\[ \] (\w+) later/)[1]
+  const id = text(f('docs/workflow/backlog.md')).match(/\[ \] (\w+) later/)[1]
   backlog(r, ['close', id])
-  assert.match(text(f('workflow/BACKLOG.md')), /\[x\]/)
+  assert.match(text(f('docs/workflow/backlog.md')), /\[x\]/)
   assert.match(call(['no-prose']).stdout, /精简规则/)
 })
 test('文档目标、确认的参数绑定和压缩后交接', async (t) => {
@@ -215,7 +215,7 @@ test('交接提醒保存异常不改变已落盘的 done，也不污染 JSON', a
   assert.match(result.stderr, /未能保存交接提醒/)
   assert.equal(JSON.parse(result.stdout).status, 'done')
   assert.equal(parse(record(r, id)).status, 'done')
-  assert.equal(text(f('.agent-workflow/runtime/handoff')), 'occupied')
+  assert.equal(text(path.join(r.state, 'handoff')), 'occupied')
 })
 
 test('取消标记与已结束进程能恢复未写完的最终状态', async (t) => {

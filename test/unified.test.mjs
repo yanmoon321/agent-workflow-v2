@@ -33,7 +33,7 @@ function example(t) {
 test('纯索引维护与经验独立，入口换位置时旧文件和其他功能继续可用', (t) => {
   const { write, f, setup, read, aw, query } = example(t)
   setup()
-  assert.equal(fs.existsSync(f('workflow/notes')), false)
+  assert.equal(fs.existsSync(f('docs/workflow/knowledge')), false)
   write('src/save.ts', 'export function persist(){}')
   write('tests/editor.ts', 'check')
   write('docs/comet/specs/editor/spec.md', '保存规则')
@@ -94,7 +94,7 @@ test('普通留档自动识别未暂存纯改名，入口与测试一起修正�
   assert.doesNotMatch(saved, /src\/editor.ts/)
   log()
   assert.equal(read(index), saved)
-  assert.equal(fs.readdirSync(f('workflow/history')).length, 1)
+  assert.equal(fs.readdirSync(f('docs/workflow/archive')).length, 1)
   assert.match(query('search', '编辑 器.ts'), /编辑 器.ts#edit/)
 })
 test('已暂存和已提交的 Git 改名均可同步，保留同模块的人工说明和笔记', (t) => {
@@ -104,7 +104,7 @@ test('已暂存和已提交的 Git 改名均可同步，保留同模块的人工
   const doc = JSON.parse(read(index))
   doc.modules.editor.description = '人工说明'
   write(index, '\uFEFF' + JSON.stringify(doc, null, 2).replace(/\n/g, '\r\n'))
-  const old = read('workflow/notes/editor.md')
+  const old = read('docs/workflow/knowledge/editor.md')
   commit()
   git(r.root, 'mv', 'src/editor.ts', 'src/new.ts')
   commit()
@@ -117,8 +117,8 @@ test('已暂存和已提交的 Git 改名均可同步，保留同模块的人工
   git(r.root, 'mv', 'src/new.ts', 'src/other.ts')
   aw('index', 'sync')
   assert.match(read(index), /other.ts#edit/)
-  assert.equal(read('workflow/notes/editor.md'), old)
-  assert.equal(fs.existsSync(f('workflow/history')), false)
+  assert.equal(read('docs/workflow/knowledge/editor.md'), old)
+  assert.equal(fs.existsSync(f('docs/workflow/archive')), false)
 })
 test('删除、歧义和同名改写不自动绑定，保留旧索引并提示核对', (t) => {
   const { f, setup, read, aw, write, call, commit } = example(t)
@@ -149,7 +149,7 @@ test('模块拆合与停用保留历史，已停用模块不再作为现行入�
   const snapshot = read(index)
   aw('index', 'retire', 'editor')
   assert.equal(read(index), snapshot)
-  assert.match(read('workflow/notes/editor.md'), /旧机证据保留/)
+  assert.match(read('docs/workflow/knowledge/editor.md'), /旧机证据保留/)
   const result = query('search', '编辑')
   assert.match(result, /pad.ts#edit/)
   assert.doesNotMatch(result, /editor.ts#edit|旧机证据保留/)
@@ -169,13 +169,13 @@ test('按日期合并普通、Native 与 Classic，支持定制根、正文、�
   write(b, '# 登录改造\nneedle725')
   write('资料/comet/changes/2026-01-05-login/brief.md', '在办')
   write('docs/comet/archive/2026-01-06-login/brief.md', '旧根')
-  write('workflow/history/2026-01-01-login.md', '正文 needle725')
+  write('docs/workflow/archive/2026-01-01-login.md', '正文 needle725')
   aw('index', 'set', 'login', 'src/editor.ts', '--entry', '登录', 'src/editor.ts#login', '--ref', a)
   const timeline = query('history', 'src/editor.ts')
   assert.match(timeline, /Native.*01-03[\s\S]*Classic.*01-02[\s\S]*普通.*01-01/)
   assert.doesNotMatch(timeline, /01-05|01-06/)
   assert.match(query('history', 'needle725', '--text'), /3 条/)
-  for (let i = 10; i <= 16; i++) write('workflow/history/2026-01-' + i + '-login.md', '更多')
+  for (let i = 10; i <= 16; i++) write('docs/workflow/archive/2026-01-' + i + '-login.md', '更多')
   assert.match(query('history', '登录', '--page', '2'), /10 条，第 2 页/)
   const result = query('search', '登录')
   assert.match(result, /Native/)
@@ -183,13 +183,13 @@ test('按日期合并普通、Native 与 Classic，支持定制根、正文、�
   assert.ok(Array.from(result.trim()).length <= 1000)
   assert.equal(read('.comet/config.yaml'), cfg)
   assert.equal(read(a), '# 认证\n验证码原因 needle725')
-  assert.equal(fs.readdirSync(f('workflow/history')).length, 8)
+  assert.equal(fs.readdirSync(f('docs/workflow/archive')).length, 8)
 })
 test('未配置 Comet 时仍可直接追溯归档，异常配置和链接不可越界', (t) => {
   const { f, query, call, write } = example(t)
   write('openspec/changes/archive/2024-02-02-cart/proposal.md', '购物车')
   write('docs/comet/archive/2024-01-01-cart/brief.md', '旧订单')
-  write('workflow/history/2024-01-03-cart.md', '普通说明')
+  write('docs/workflow/archive/2024-01-03-cart.md', '普通说明')
   assert.match(query('history', 'cart'), /3 条/)
   write('.comet/config.yaml', base.replace('artifact_root: docs', 'artifact_root: ../outside'))
   assert.match(call(['history', 'cart']).stderr, /Comet 配置/)
@@ -268,12 +268,13 @@ test('可清除失效的测试与规格链接，不影响手写段落，冲突�
 })
 test('索引影响查询限制输出，避免为每个模块加载整份笔记', (t) => {
   const { write, query } = example(t)
-  write('workflow/notes/a.md', '不应载入'.repeat(500))
+  write('docs/workflow/knowledge/a.md', '不应载入'.repeat(500))
   write(
     'docs/AI-NOTES.md',
     Array.from(
       { length: 80 },
-      (_, i) => '### module' + i + '\n- 代码：\x60src/editor.ts\x60\n- 笔记：\x60workflow/notes/a.md\x60\n',
+      (_, i) =>
+        '### module' + i + '\n- 代码：\x60src/editor.ts\x60\n- 笔记：\x60docs/workflow/knowledge/a.md\x60\n',
     ).join('\n'),
   )
   write('src/editor.ts', 'changed')
@@ -300,7 +301,7 @@ test('混合换行旧目录保留手写说明和原文，反复同步不重写',
   aw('index', 'retire', 'editor')
   assert.deepEqual(JSON.parse(read(index)).modules, {})
   aw('index', 'set', 'editor', 'src/editor.ts')
-  assert.match(read(index), /workflow\/notes\/editor.md/)
+  assert.match(read(index), /docs\/workflow\/knowledge\/editor.md/)
 })
 
 test('跨提交演进后按删除前版本匹配改名，旧副本不接管现行入口', (t) => {
@@ -386,7 +387,7 @@ test('升级保留原件字节，遇重复、忽略和冲突停止，保留已�
   assert.match(read('docs/ai-notes/editor.md'), /已验证条件/)
   aw('notes', 'set', 'editor', '约束', '--drop')
   assert.equal(read('docs/ai-notes/editor.md'), '# editor\n\n手写保留\n')
-  assert.ok(!fs.existsSync(f('workflow/notes/editor.md')))
+  assert.ok(!fs.existsSync(f('docs/workflow/knowledge/editor.md')))
 })
 test('功能精确命中优于同模块和日期，时间线仍按时间，全文按需', (t) => {
   const { write, aw, query } = example(t)
@@ -404,8 +405,8 @@ test('功能精确命中优于同模块和日期，时间线仍按时间，全�
     'logout=退出登录',
     'src/editor.ts#logout',
   )
-  write('workflow/history/2026-01-01-账号-登录故障.md', '# 登录\n\n修复凭证')
-  for (let i = 1; i <= 6; i++) write('workflow/history/2026-02-0' + i + '-账号-退出登录.md', '清理会话')
+  write('docs/workflow/archive/2026-01-01-账号-登录故障.md', '# 登录\n\n修复凭证')
+  for (let i = 1; i <= 6; i++) write('docs/workflow/archive/2026-02-0' + i + '-账号-退出登录.md', '清理会话')
   const result = query('search', '登录')
   assert.match(result, /登录故障/)
   assert.match(result, /修复凭证/)
@@ -424,20 +425,56 @@ test('新项目按需创建工作流目录，不将项目记录散落在 docs', 
   query('handoff', '接手')
   for (const p of [
     index,
-    'workflow/notes/editor.md',
-    'workflow/history',
-    'workflow/handoff',
-    'workflow/BACKLOG.md',
+    'docs/workflow/knowledge/editor.md',
+    'docs/workflow/archive',
+    'docs/workflow/handoff',
+    'docs/workflow/backlog.md',
   ])
     assert.ok(fs.existsSync(f(p)), p)
-  assert.equal(fs.existsSync(f('docs')), false)
+  assert.deepEqual(fs.readdirSync(f('docs')), ['workflow'])
+  assert.equal(fs.existsSync(f('workflow')), false)
 })
 
 test('归档目录英文名用主文档标题补充，正文需显式查询', (t) => {
   const { write, query } = example(t)
   write('docs/comet/archive/2026-01-01-opaque/brief.md', '# 账号 登录\n\n凭证失效')
-  write('workflow/history/2026-03-01-登录界面.md', '样式')
+  write('docs/workflow/archive/2026-03-01-登录界面.md', '样式')
   assert.match(query('search', '登录'), /Native.*opaque[\s\S]*普通.*登录界面/)
   assert.match(query('search', '凭证失效'), /未命中/)
   assert.match(query('history', '凭证失效', '--text'), /1 条/)
+})
+
+test('跨版本读取历史，既有笔记和待办在原处修订，新归档按新布局写入', (t) => {
+  const { write, setup, query, read, aw, f } = example(t)
+  setup()
+  const mod = JSON.parse(read(index))
+  const note = 'workflow/notes/editor.md'
+  mod.modules.editor.note = note
+  write(index, JSON.stringify(mod))
+  write(note, '# editor\n\n手写内容\n')
+  write('workflow/history/2026-01-01-旧需求.md', '历史内容')
+  write('workflow/BACKLOG.md', '# 待办\n')
+  aw('notes', 'set', 'editor', '约束', '旧知识修订')
+  query('backlog', 'add', '保留原清单')
+  assert.match(read(note), /手写内容[\s\S]*旧知识修订/)
+  assert.match(read('workflow/BACKLOG.md'), /保留原清单/)
+  assert.ok(!fs.existsSync(f('docs/workflow/backlog.md')))
+  assert.ok(!fs.existsSync(f('docs/workflow/knowledge/editor.md')))
+  aw('history', 'add', '新需求', '原因', '通过')
+  assert.match(query('history'), /2 条/)
+  assert.match(query('search', '旧需求'), /历史内容/)
+  assert.equal(fs.readdirSync(f('docs/workflow/archive')).length, 1)
+})
+
+test('升级当天重复留档沿用旧路径，避免同一条历史出现两次', (t) => {
+  const { f, aw, query } = example(t)
+  const args = ['history', 'add', '登录', '同一次修复', '通过']
+  aw(...args)
+  const dir = 'docs/workflow/archive'
+  const [record] = fs.readdirSync(f(dir))
+  fs.mkdirSync(f('workflow/history'), { recursive: true })
+  fs.renameSync(f(dir + '/' + record), f('workflow/history/' + record))
+  aw(...args)
+  assert.deepEqual(fs.readdirSync(f(dir)), [])
+  assert.match(query('history'), /1 条/)
 })

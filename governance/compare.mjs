@@ -12,7 +12,10 @@ const { hostHook } = await get('session')
 const { checkTask } = await get('policy')
 const { config } = await get('config')
 const tmp = path.resolve(os.tmpdir())
-const root = fs.mkdtempSync(path.join(tmp, 'workflow-comparison-'))
+const lab = fs.mkdtempSync(path.join(tmp, 'workflow-comparison-'))
+process.env.AGENT_WORKFLOW_DATA_DIR = path.join(lab, 'state')
+const root = path.join(lab, 'repo')
+fs.mkdirSync(root)
 const file = (name) => path.join(root, name)
 const cmd = (...args) => {
   const p = spawnSync(process.execPath, [cli, ...args], { cwd: root, encoding: 'utf8', windowsHide: true })
@@ -32,7 +35,12 @@ try {
     session: length(start),
     ensure: length(JSON.parse(cmd('ensure', '--host', 'codex', '--json')).instructions),
     agents: length(text(file('AGENTS.md'))),
-    workflow: length(text(file('.agent-workflow/WORKFLOW.md'))),
+    workflow: fs.existsSync(file('.agent-workflow/WORKFLOW.md'))
+      ? length(text(file('.agent-workflow/WORKFLOW.md')))
+      : 0,
+    knowledge: fs.existsSync(file('.agents/skills/agent-workflow/references/knowledge.md'))
+      ? length(text(file('.agents/skills/agent-workflow/references/knowledge.md')))
+      : 0,
     skill: length(text(path.join(pkg, 'skills/agent-workflow/SKILL.md'))),
     worker: length(hook('codex', { ...event, agent_id: 'child' }).hookSpecificOutput.additionalContext),
   }
@@ -97,6 +105,6 @@ try {
   }
   console.log(JSON.stringify({ sizes, size, assess }, null, 2))
 } finally {
-  if (path.dirname(root) === tmp && path.basename(root).startsWith('workflow-comparison-'))
-    fs.rmSync(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 })
+  if (path.dirname(lab) === tmp && path.basename(lab).startsWith('workflow-comparison-'))
+    fs.rmSync(lab, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 })
 }

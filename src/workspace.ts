@@ -2,25 +2,40 @@ import type { Host } from './host-context.js'
 import { execFileSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { homedir } from 'node:os'
 import { createHash, randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
 export const cli = fileURLToPath(new URL('./cli.js', import.meta.url))
 export const templates = fileURLToPath(new URL('../templates/', import.meta.url))
+export const skill = fileURLToPath(new URL('../skills/agent-workflow/', import.meta.url))
 export const meta = '.agent-workflow'
 export const runtimeDir = meta + '/runtime'
 // Shared reviewable documents, machine data, and local runtime have different lifetimes.
-const workflow = 'workflow'
+const workflow = 'docs/workflow'
 export const records = {
   root: workflow,
-  history: workflow + '/history',
-  notes: workflow + '/notes',
+  history: workflow + '/archive',
+  tasks: workflow + '/tasks',
+  backlog: workflow + '/backlog.md',
+  notes: workflow + '/knowledge',
   catalog: meta + '/modules.json',
   retired: meta + '/archive/modules',
   legacyIndex: 'docs/AI-NOTES.md',
-  legacyLog: 'docs/worklog',
-  legacyNotes: 'docs/ai-notes',
+  legacyLogs: ['workflow/history', 'docs/worklog'],
+  legacyNotes: ['workflow/notes', 'docs/ai-notes'],
+  legacyHandoffs: ['workflow/handoff', 'docs/handoff'],
+  legacyBacklogs: ['workflow/BACKLOG.md', 'docs/BACKLOG.md'],
 } as const
+export function isTaskPath(name: string) {
+  const rel = name.toLowerCase()
+  return (
+    !rel.split('/').some((s) => !s || s === '..' || s === '.') &&
+    [records.tasks, meta + '/tasks'].some(
+      (dir) => rel.startsWith(dir + '/') && /^[^:\r\n]+\.md$/.test(rel.slice(dir.length + 1)),
+    )
+  )
+}
 export function git(dir: string, ...args: string[]) {
   const result = execFileSync('git', ['-C', dir, ...args], {
     windowsHide: true,
@@ -48,7 +63,31 @@ export function repo(cwd = process.cwd()) {
       .slice('worktree '.length)
     if (path.relative(shared, first) !== '') home = fs.realpathSync(first)
   }
-  return { root, shared, state: file(home, runtimeDir) }
+  const external = localState(root, home, shared)
+  const legacy = file(home, runtimeDir)
+  // A pending task must still be resumable with its original paths, even before update.
+  const useLegacy = !fs.existsSync(external) && fs.existsSync(legacy)
+  if (useLegacy && git(legacy, 'ls-files', '--', ':(icase)executor.json', ':(icase)executors.json'))
+    throw Error('旧执行平台配置受 Git 跟踪，不能作为本机命令使用')
+  return { root, shared, state: useLegacy ? legacy : external, external }
+}
+
+function localState(root: string, home: string, shared: string) {
+  const base = process.env.AGENT_WORKFLOW_DATA_DIR || path.join(homedir(), meta)
+  if (!path.isAbsolute(base)) throw Error('AGENT_WORKFLOW_DATA_DIR 必须为项目外的绝对路径')
+  const data = path.resolve(base)
+  for (const p of [root, home, shared]) {
+    const rel = path.relative(p, data)
+    if (!path.isAbsolute(rel) && rel.split(path.sep)[0] !== '..') throw Error('本机数据目录须位于工作区外')
+  }
+  // Reject links before crossing into another user or a checkout through a junction.
+  const drive = path.parse(data).root
+  if (data === drive) throw Error('请指定专用的本机数据目录')
+  file(drive, path.relative(drive, data))
+  const st = fs.statSync(shared, { bigint: true })
+  const dir = process.platform === 'win32' ? shared.toLowerCase() : shared
+  const key = hash([dir, st.dev, st.ino, st.birthtimeNs].join('\0')).slice(0, 32)
+  return file(data, 'workspaces/' + key)
 }
 export type Repo = ReturnType<typeof repo> & { host?: Host }
 export function file(root: string, name: string) {
@@ -98,7 +137,7 @@ export function parse(f: string) {
 }
 export function asset(root: string, name: string) {
   const local = file(root, meta + '/' + name)
-  return fs.existsSync(local) ? local : file(templates, name.replace(/^templates\//, ''))
+  return fs.existsSync(local) ? local : file(skill, 'assets/' + name)
 }
 export function locked<T>(state: string, fn: () => T) {
   fs.mkdirSync(state, { recursive: true, mode: 0o700 })
@@ -115,6 +154,13 @@ export function locked<T>(state: string, fn: () => T) {
     }
   }
   try {
+    // A caller that waited for an upgrade must not resume writes against the old copy.
+    if (
+      path.basename(state) === 'runtime' &&
+      path.basename(path.dirname(state)) === meta &&
+      repo(state).state !== state
+    )
+      throw Error('运行目录已切换，请重新执行')
     return fn()
   } finally {
     fs.rmdirSync(lock)

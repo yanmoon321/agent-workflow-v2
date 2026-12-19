@@ -1,15 +1,23 @@
 ---
 name: agent-workflow
-description: 在已接入 agent-workflow 的项目中派发开发任务、调整本机 CLI 和角色分工、复验交付、接手未结任务或撰写交接。
+description: 在已接入 agent-workflow 的项目中安排开发分工、复验外部交付、调整角色和模型、查询项目历史或交接未完成工作。
 ---
 
 # 项目协作
 
-执行者只处理收到的任务书并交回报告。主会话先读 `.agent-workflow/WORKFLOW.md`，按用户要求和项目权限推进。Comet 验收遵循官方技能。
+<!-- session -->
+主会话按用户完整目标判断。只读直接做，小改先 assess，扩围先复评。大任务按角色派发，禁止拆小绕过或事后补派。任务书写清共享文件归属，独立项能并行就同时派发。
+原生可写或权限未知时，消息单列“任务书：docs/workflow/tasks/名称.md”，非默认角色另列“角色：角色名”。宿主收取结果。外部写入独占工作树。用 agent-workflow run build docs/workflow/tasks/feature.md --host <当前平台> --wait，每 20 分钟查看运行检查。仅外部任务复验通过后执行 agent-workflow done 编号。
+<!-- session -->
 
-- 已有启动提示时先接手未结任务。无提示时，只读接手用 `agent-workflow status --pending --json`，获准开发用 `agent-workflow ensure --host <当前平台> --json`。仅首次初始化展示实际分工表，无需等待确认。
-- 只读直接分析。小改先 assess，扩围先复评。大任务按独立成果写任务书，分清共享文件归属，先并行启动独立任务再收取。禁止拆小绕过或事后补派。
-- 按角色条件选择原生子代理或外部 CLI。原生可写或权限未知时，消息单列 `任务书：.agent-workflow/tasks/feature.md`，非默认角色另列 `角色：角色名`。用宿主收取结果。
-- 外部写入独占工作树。run、retry、config 带 `--host <当前平台>`。保留原进程，每 20 分钟查看运行检查。复验通过后仅外部任务执行 `agent-workflow done 编号`。
-- 查分工用 `agent-workflow config show --host <当前平台> --json`，按需加 `--models`。临时要求不改长期设置。
-- 交接用 `agent-workflow handoff "短题"`，补齐证据和下一步后执行 `agent-workflow validate handoff`。交付文档及可直接使用的提示词。
+用户指令和项目权限优先。执行者只处理收到的任务书，返回改动、实测、证据和缺口。以下仅供主会话使用。
+
+无启动提示时，只读接手用 `agent-workflow status --pending --json`，首次获准开发用 `agent-workflow ensure --host <当前平台> --json`。先接手未结任务。Comet 遵循官方技能与用户验收。
+
+只读当前操作需要的说明。下列命令均用 `agent-workflow`。
+
+- [安排开发](references/dispatch.md) 选择直做、派发或扩围，明确职责和依赖。
+- [复验外部任务](references/verification.md) 查报告、返工、恢复中断或关闭任务。
+- [配置角色和平台](references/configuration.md) 按需核对模型、档位和备用平台。
+- [复用项目知识](references/knowledge.md) 回顾或改关键模块前查 `search`。普通实质需求复验完成后用 `history add` 留档一次，Comet 沿用官方归档。关键入口改变时核对索引。
+- [交接](references/handoff.md) 用户要求交接或接手时使用。

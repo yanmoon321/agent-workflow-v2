@@ -2,7 +2,7 @@ import { workerId } from './actor.js'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { config } from './config.js'
-import { file, hash, json, locked, parse, save, type Repo } from './workspace.js'
+import { file, records, isTaskPath, hash, json, locked, parse, save, type Repo } from './workspace.js'
 import { thresholds } from './size.js'
 import type { WriteIntent } from './write-intent.js'
 
@@ -34,7 +34,8 @@ function read(r: Repo, key: string): Ledger {
   return state
 }
 export function coordinationPath(name: string) {
-  return /^(?:\.agent-workflow\/(?:(?:tasks|roles)\/.+\.md|config\.yaml|runtime\/local\.yaml)|AGENTS\.md|CLAUDE\.md|(?:(?:docs?|workflow)\/)?(?:HANDOFF|BACKLOG)\.md|(?:.+\/)?handoff\/[^/]+\.md|(?:.+\/)?changes\/.+\.(?:md|yaml))$/i.test(
+  if (name.toLowerCase() === records.backlog || isTaskPath(name)) return true
+  return /^(?:\.agent-workflow\/(?:roles\/.+\.md|config\.yaml|runtime\/local\.yaml)|AGENTS\.md|CLAUDE\.md|(?:(?:docs?|workflow)\/)?(?:HANDOFF|BACKLOG)\.md|(?:.+\/)?handoff\/[^/]+\.md|(?:.+\/)?changes\/.+\.(?:md|yaml))$/i.test(
     name,
   )
 }
@@ -130,7 +131,9 @@ export function coordinate(r: Repo, intent: WriteIntent) {
   const decision = pending ?? (current && current.revisions.at(-1))
   const ids = paths.map(pathId)
   const delegate =
-    '大任务由主会话写任务书并实际派发。原生调用单独一行写“任务书：.agent-workflow/tasks/名称.md”，外部调用用 agent-workflow run build <任务书> --host ' +
+    '大任务由主会话写任务书并实际派发。原生调用单独一行写“任务书：' +
+    records.tasks +
+    '/名称.md”，外部调用用 agent-workflow run build <任务书> --host ' +
     r.host +
     ' --wait。遵守角色配置，耦合部分交同一执行者。无需询问用户。'
   if (turn && bound && pending && pending.goal !== bound) {

@@ -28,7 +28,7 @@ export function briefing(r: Repo, c: Config) {
     r.host ? rule.replaceAll('<当前平台>', r.host) : rule,
     r.host ? 'run、retry、config 带 --host ' + r.host + '，仅临时指定用 --platform。' : '',
     handoffHint(r, c),
-    '读 .agent-workflow/WORKFLOW.md。Comet 遵循官方技能。',
+    '按需读 agent-workflow 技能。Comet 遵循官方技能。',
     '可用外部 CLI ' + (available.join(', ') || '未发现') + '。build 执行平台 ' + route + '。',
     ...(process.platform === 'win32' ? ['Windows 命令可用 agent-workflow.cmd。'] : []),
     current.length

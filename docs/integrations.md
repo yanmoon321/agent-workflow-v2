@@ -47,12 +47,14 @@
 | 范围 | 操作 |
 | --- | --- |
 | 团队 | .agent-workflow/config.yaml 记录共享角色和项目策略。简短职责用 config role 添加。复杂规则可另写 .agent-workflow/roles/名称.md，项目说明优先于包内同名说明 |
-| 本机当前项目 | config set 和 config unset 管理主工作树下的 `.agent-workflow/runtime/local.yaml`。同仓库的关联工作树共用这份配置 |
+| 本机当前项目 | config set 和 config unset 管理本机数据目录下的 `local.yaml`。同仓库的关联工作树共用这份配置 |
 | 当前任务 | run 的 --platform 和 --model，只作用于这次派发 |
 
-本机自定义程序登记在同一目录的 `executor.json` 和 `executors.json`，任务记录、日志和报告放在 `runs/`，平台接入时间放在 `hosts/`。工作区验收只从差异比较中排除 `.agent-workflow/runtime/`。派发器不会改写项目的 Git 忽略规则。目录中可能有本机路径、任务内容和执行日志，提交范围由项目自行决定。
+本机数据目录默认是 `~/.agent-workflow/workspaces/<仓库键>/`。键来自 Git 公共目录的真实路径和文件系统身份，同一用户的关联工作树共用，独立克隆互相隔离。仓库整体移动、重建 Git 目录或变更数据根会改变查找位置。迁移前先完成派发并备份本机数据。需要自定义时，所有宿主和命令统一设置 `AGENT_WORKFLOW_DATA_DIR` 为工作区外的专用绝对路径，指向 `workspaces/` 的上一级，避开符号链接和共享目录。
 
-升级已有项目时，主会话在旧派发结束后运行 `agent-workflow update`。首次升级会复制旧 Git 公共目录中已有的本机配置、执行平台、接入时间和派发记录，保留原件和新位置的同名文件。运行锁、临时确认和会话内提醒不沿用。遇到仍待复查的旧任务，程序先接回进度，推迟修改项目文件。主会话收尾后再次执行更新。若显式启用了 `--git-hooks`，Git 调用的钩子入口仍按 Git 约定安装。
+`executor.json` 和 `executors.json` 保存本机程序配置。`runs/` 保存派发回执、日志和报告，`hosts/` 保存接入时间。包含本机路径和任务内容，按私有资料保管。工具不改 Git 忽略规则。
+
+旧版项目先统一升级 CLI。原工作树中 `.agent-workflow/runtime/` 的待办可继续接手。有运行或待复验的任务时，先在对应工作树收尾，然后再次运行 `agent-workflow update`。更新在目标盘临时目录复制偏好、执行平台、接入记录、回执与备份，成功后统一切换。新位置优先，旧原件保留，核对后自行决定备份去留。不要交替使用旧 CLI 或直接清空新位置。Git 跟踪的旧本机偏好或执行平台须先核对来源，不能直接作为可信设置迁入。更早的 Git 公共目录记录也可导入。运行锁、单次授权和会话判断不会迁入。若显式启用了 `--git-hooks`，Git 调用的钩子入口仍按 Git 约定安装。
 
 ### 角色分工
 
@@ -77,7 +79,7 @@ roles:
 
 用户只需说清角色和偏好。例如“审查用 Claude，额度用完就换 Codex”，主会话将 `roles.review.platform` 设为 `claude`、`roles.review.fallback` 设为 `codex`，保留模型和档位为空。备用平台沿用自己的默认值。
 
-项目角色在 `.agent-workflow/config.yaml` 中定义，个人要求由 AI 使用 `config set roles.名称.字段 值` 修改，本机文件在主工作树的 `.agent-workflow/runtime/local.yaml`。两个 YAML 文件均带有编辑器 Schema 引用。本机通过命令设置的模型和档位会记录对应的执行平台，切换到其他 CLI 时不传入原参数。用户临时指定的模型仅用于本次派发。
+项目角色在 `.agent-workflow/config.yaml` 中定义，个人要求由 AI 使用 `config set roles.名称.字段 值` 修改，本机文件在本机数据目录的 `local.yaml`。两个 YAML 文件均带有编辑器 Schema 引用。本机通过命令设置的模型和档位会记录对应的执行平台，切换到其他 CLI 时不传入原参数。用户临时指定的模型仅用于本次派发。
 
 `agent-workflow update` 首次升级时识别旧的 `primary`、`executor`、`gpt` 和 JSON 配置，把旧平台的专属模型和档位迁入当前使用它的角色。旧配置若采用自动选择，这些角色同时保留该平台，避免换主会话后误传模型名。没有专属偏好的角色继续自动选择。原 JSON 保留供核对，生成 YAML 后只读取 YAML。旧 YAML 中的 `executor` 会原位迁移成 `platform`。旧命令中的 `--provider` 与 `config executor` 继续可用。尚未分配给角色的 CLI 不会自动绑定模型，切换备用平台时沿用该 CLI 自己的默认值。旧的 `providers.名称.model` 和 `providers.名称.effort` 写入命令会提示改用角色字段。
 
@@ -87,7 +89,7 @@ roles:
 
 ### 内置派发和路径检查
 
-主会话负责写任务书。可写或权限未知的工具必须在启动消息单独一行引用 `任务书：.agent-workflow/tasks/名称.md`。角色默认 build，非默认角色在消息另起一行给出 `角色：角色名`，由启动 Hook 核对声明的角色。不能从自然语言自动认定角色。只读前缀、角色描述或自称只读都不能让通用工具免检。轻量调研仅对 Agy 内置 research 和 Claude 内置 Explore、Plan 支持内联简短指令。自定义覆盖、权限不明时请用正式任务书。权限由宿主执行。
+主会话负责写任务书。可写或权限未知的工具必须在启动消息单独一行引用 `任务书：docs/workflow/tasks/名称.md`。角色默认 build，非默认角色在消息另起一行给出 `角色：角色名`，由启动 Hook 核对声明的角色。不能从自然语言自动认定角色。只读前缀、角色描述或自称只读都不能让通用工具免检。轻量调研仅对 Agy 内置 research 和 Claude 内置 Explore、Plan 支持内联简短指令。自定义覆盖、权限不明时请用正式任务书。权限由宿主执行。
 
 Agy、Codex、Claude 的项目 Hook 按启动工具名检查当前调用。可选用 `check-task` 独立校验一份任务书。没有内置派发状态表。内置子代理的结果由主会话通过宿主收取、复验；下文的进程编号、等待与回收适用于外部 CLI。
 
@@ -111,7 +113,7 @@ agent-workflow config role database "核查迁移和回滚" --readonly
 
 示例中的平台和模型需替换为本机可用值。配置了跨平台复查的项目需要给实际审查角色选择其他平台。可在共享配置的 preferences.crossReview 和 independentReview 填入受约束的实现角色名，分别要求关联其他平台的 review 和独立 final。默认无需第二个执行平台。
 
-外部写入和 check-task 默认在 8 个不同验收编号或 10 个范围条目时提醒，可直接继续。原生启动不为默认数量阻塞。显式设置某一项阈值后，达到该项时必须在任务书说明分工或不可拆分的理由。范围清单可用反引号引用路径，也可在列表中逐行列出文件。派发和 check-task 会合并统计任务书及其 Markdown 引用，拆分说明须在本份任务书中。只读派发跳过。举例见[主动派发](../templates/WORKFLOW.md#主动派发)。
+外部写入和 check-task 默认在 8 个不同验收编号或 10 个范围条目时提醒，可直接继续。原生启动不为默认数量阻塞。显式设置某一项阈值后，达到该项时必须在任务书说明分工或不可拆分的理由。范围清单可用反引号引用路径，也可在列表中逐行列出文件。派发和 check-task 会合并统计任务书及其 Markdown 引用，拆分说明须在本份任务书中。只读派发跳过。举例见[主动派发](../skills/agent-workflow/references/dispatch.md)。
 
 需要调整时让主会话设置 `guards.maxCriteria` 或 `guards.maxFiles`，例如 `agent-workflow config set guards.maxFiles 15`。设为 `null` 单独关闭，`config unset` 恢复项目配置。上下文检查 `guards.subagentContextTokens` 默认关闭，依赖宿主提供 token 计数。
 

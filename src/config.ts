@@ -47,7 +47,7 @@ export function resolveConfig(r: Repo, overrides: Record<string, unknown>, nativ
       continue
     parent[parts.at(-1)!] = value
   }
-  if (c.providers.codex.autoApproval) {
+  if (c.providers.codex.autoApproval && r.state !== r.external) {
     // Linked checkouts use the primary worktree's local preferences. Tracked settings cannot grant approval.
     if (git(r.state, 'ls-files', '--', ':(icase)local.yaml', ':(icase)local.json'))
       c.providers.codex.autoApproval = false

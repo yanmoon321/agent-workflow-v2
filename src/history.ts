@@ -57,7 +57,10 @@ function list(r: Repo, dir: string, kind: string, document: string) {
   return rows
 }
 function timeline(r: Repo) {
-  const items = [...list(r, logDir, '普通', ''), ...list(r, records.legacyLog, '普通', '')]
+  const items = [
+    ...list(r, logDir, '普通', ''),
+    ...records.legacyLogs.flatMap((dir) => list(r, dir, '普通', '')),
+  ]
   try {
     for (const source of archives(r)) {
       try {

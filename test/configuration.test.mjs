@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { parse } from 'yaml'
-import { cli, git, json, text, save } from '../dist/workspace.js'
+import { cli, git, json, text, save, repo } from '../dist/workspace.js'
 
 function projectFixture(t) {
   const root = tempProject(t, 'aw-yaml-')
@@ -14,7 +14,7 @@ function projectFixture(t) {
   const env = { ...process.env }
   for (const key of Object.keys(env))
     if (
-      /^(AGENT_WORKFLOW_|CODEX_SESSION_ID|CODEX_THREAD_ID|CLAUDECODE|CLAUDE_CODE_SESSION_ID|AGY_SESSION_ID|GEMINI_SESSION_ID|COPILOT_SESSION_ID|KIRO_SESSION_ID|CURSOR_AGENT|QWEN_CODE_SESSION_ID|OPENCODE_SESSION_ID)/.test(
+      /^(AGENT_WORKFLOW_(?!DATA_DIR$)|CODEX_SESSION_ID|CODEX_THREAD_ID|CLAUDECODE|CLAUDE_CODE_SESSION_ID|AGY_SESSION_ID|GEMINI_SESSION_ID|COPILOT_SESSION_ID|KIRO_SESSION_ID|CURSOR_AGENT|QWEN_CODE_SESSION_ID|OPENCODE_SESSION_ID)/.test(
         key,
       )
     )
@@ -33,7 +33,7 @@ function projectFixture(t) {
     return p.stdout.trim()
   }
   const project = f('.agent-workflow/config.yaml'),
-    local = f('.agent-workflow/runtime/local.yaml')
+    local = path.join(repo(root).state, 'local.yaml')
   return { f, aw, call, project, local }
 }
 test('新配置由 CLI 补齐，标量编辑保持行内注释、其他行排版和换行符', (t) => {
@@ -60,7 +60,7 @@ test('新配置由 CLI 补齐，标量编辑保持行内注释、其他行排版
   assert(text(local).includes('  timeoutMinutes:   43   # 仅测试\r\n'))
   assert.equal(call('config', 'set', 'defaults.timeoutMinutes', '-1').status, 1)
   assert.equal(parse(text(local)).defaults.timeoutMinutes, 43)
-  assert(fs.existsSync(f('.agent-workflow/runtime/local.schema.json')))
+  assert(fs.existsSync(path.join(path.dirname(local), 'local.schema.json')))
   const previous = text(project)
   save(project, previous.replace('platform: auto', 'platform: auto\n  platform: agy'))
   assert.notEqual(call('config', 'role', 'api', '维护接口').status, 0)
@@ -199,7 +199,7 @@ test('前一版 YAML 的平台字段无损升级，模型作用域、行尾注�
     '# 注释 executor: test\r\nroles:\r\n  build:\r\n    executor: codex # 本机平台\r\n    model: {executor: codex, value: normal}\r\n'
   save(project, shared)
   save(local, raw)
-  save(f('.agent-workflow/runtime/local.schema.json'), '{"properties":{"executor":{}}}')
+  save(path.join(path.dirname(local), 'local.schema.json'), '{"properties":{"executor":{}}}')
   const before = JSON.parse(aw('config', 'show', '--json'))
   assert.equal(before.roles.find((r) => r.name === 'build').model, 'normal')
   assert.equal(text(local), raw)
@@ -212,7 +212,7 @@ test('前一版 YAML 的平台字段无损升级，模型作用域、行尾注�
   const after = JSON.parse(aw('config', 'show', '--json'))
   assert.deepEqual(before.roles, after.roles)
   assert(after.roles.some((r) => r.name === 'executor'))
-  const schema = JSON.parse(text(f('.agent-workflow/runtime/local.schema.json')))
+  const schema = JSON.parse(text(path.join(path.dirname(local), 'local.schema.json')))
   assert(schema.properties.defaults.properties.platform)
   assert(!schema.properties.defaults.properties.executor)
 })
@@ -231,7 +231,10 @@ test('本机 schema 与运行时一致，写入模式只对 agy 开放', async (
   const { localSchema, jsonSchema } = await import('../dist/schema.js')
   const providers = JSON.parse(jsonSchema(true)).properties.providers
   assert.equal(localSchema.safeParse({ providers: { codex: { mode: 'auto' } } }).success, false)
-  assert.equal(localSchema.safeParse({ providers: { agy: { mode: 'auto' }, other: { limit: 3 } } }).success, true)
+  assert.equal(
+    localSchema.safeParse({ providers: { agy: { mode: 'auto' }, other: { limit: 3 } } }).success,
+    true,
+  )
   assert.ok(providers.properties.agy.properties.mode)
   assert.ok(!providers.additionalProperties.properties.mode)
 })

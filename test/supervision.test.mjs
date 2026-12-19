@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
-import { cli as original, git, save, text } from '../dist/workspace.js'
+import { repo, cli as original, git, save, text } from '../dist/workspace.js'
 import { live } from '../dist/runtime.js'
 
 const cli = process.env.AW_CLI ?? original
@@ -32,9 +32,9 @@ function fixture(t) {
   })
   const f = (n) => path.join(dir, n)
   const root = f('repo')
-  const runs = f('repo/.agent-workflow/runtime/runs')
   fs.mkdirSync(root)
   git(root, 'init', '-qb', 'main')
+  const runs = path.join(repo(root).state, 'runs')
   const env = { ...process.env, AW_FIXTURE: dir }
   const launches = []
   const aw = (...args) => {
@@ -253,7 +253,10 @@ test('容量重试前回收上一轮专用临时目录和后台服务，保留�
   const j = await ready('busy')
   const previous = json(f(j.id + '.prior'))
   assert.equal(j.record().attempts, 2)
-  assert.deepEqual(j.record().attemptHistory.map(a => a.outcome), ['capacity', 'running'])
+  assert.deepEqual(
+    j.record().attemptHistory.map((a) => a.outcome),
+    ['capacity', 'running'],
+  )
   assert.notEqual(j.child.tmp, previous.tmp)
   assert(!fs.existsSync(previous.tmp) && !live(previous.pid))
   j.finish()

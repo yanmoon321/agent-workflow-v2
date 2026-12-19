@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { file, text, type Repo } from './workspace.js'
+import { file, text, records, isTaskPath, type Repo } from './workspace.js'
 import { rolePolicy } from './roles.js'
 import { type Config } from './schema.js'
 import type { Host } from './host-context.js'
@@ -22,7 +22,7 @@ function readOnlyType(r: Repo, host: Host, args: any) {
 }
 
 const hint =
-  '可写或权限未知的子代理需要独立一行“任务书：.agent-workflow/tasks/名称.md”。先由主会话写好任务书。'
+  '可写或权限未知的子代理需要独立一行“任务书：' + records.tasks + '/名称.md”。先由主会话写好任务书。'
 const field = (message: string, pattern: RegExp) => [...message.matchAll(pattern)].map((m) => m[1].trim())
 
 function verify(r: Repo, c: Config, host: Host, spec: any) {
@@ -53,8 +53,7 @@ function verify(r: Repo, c: Config, host: Host, spec: any) {
     throw Error('请按角色指定的模型和推理档位派发；宿主无法满足时使用对应 CLI。')
   if (readOnly && !tasks.length && name === 'research') return
   const rel = (tasks[0] ?? '').replace(/^[\x60"']|[\x60"']$/g, '').replaceAll('\\', '/')
-  if (!/^\.agent-workflow\/tasks\/[^:\r\n]+\.md$/i.test(rel) || rel.split('/').includes('..'))
-    throw Error(hint)
+  if (!isTaskPath(rel)) throw Error(hint)
   const target = file(r.root, rel)
   if (!fs.statSync(target, { throwIfNoEntry: false })?.isFile()) throw Error('未找到任务书 ' + rel)
   checkTask(r, c, text(target))

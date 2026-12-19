@@ -104,7 +104,7 @@ export function connectNotes(r: Repo) {
         [
           logDir,
           noteDir,
-          ...[records.legacyLog, records.legacyNotes].filter((p) => fs.existsSync(file(r.root, p))),
+          ...[...records.legacyLogs, ...records.legacyNotes].filter((p) => fs.existsSync(file(r.root, p))),
         ].map((p) => p + '/**/*.md'),
       ),
     '已接入本地 Comet。',
@@ -163,8 +163,12 @@ export function recordWork(r: Repo, args: string[], now = new Date()) {
     .join('-')
   const tag = title.replace(/[^\p{L}\p{N}._-]+/gu, '-')
   const after = '# ' + title + '\n\n' + stamp + '\n\n' + decision + '\n\n验证与边界　' + proof + '\n'
-  const name = logDir + '/' + stamp + '-' + tag + '-' + hash(after).slice(0, 12) + '.md'
+  const suffix = '/' + stamp + '-' + tag + '-' + hash(after).slice(0, 12) + '.md'
   publish(r, () => {
+    // A same-day retry after update must still find its existing record.
+    const name =
+      ([logDir, ...records.legacyLogs].find((dir) => fs.existsSync(file(r.root, dir + suffix))) ?? logDir) +
+      suffix
     const before = body(r, name)
     if (fs.existsSync(file(r.root, name)) && before.replace(/\r\n/g, '\n') !== after)
       throw Error('同名记录已修改，保留原文 ' + name)

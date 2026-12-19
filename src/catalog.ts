@@ -6,7 +6,7 @@ import { file, hash, records, type Repo } from './workspace.js'
 export const index = records.catalog
 export const logDir = records.history
 export const noteDir = records.notes
-export const noteDirs = [noteDir, records.legacyNotes]
+export const noteDirs = [noteDir, ...records.legacyNotes]
 const past = records.retired
 export type Edit = { name: string; before: string; after: string }
 export const folded = (s: string) => s.normalize('NFKC').trim().toLowerCase()

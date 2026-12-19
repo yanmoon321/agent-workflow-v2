@@ -73,7 +73,7 @@ test('首次写入需要判断，多处小改可连续完成，新请求不能�
   const id = ticket(event(small))
   assert.match(event(large).reason, /run build/)
   assert.deepEqual(
-    event({ ...small, toolCall: { name: 'write_file', args: { Path: '.agent-workflow/tasks/a.md' } } }),
+    event({ ...small, toolCall: { name: 'write_file', args: { Path: 'docs/workflow/tasks/a.md' } } }),
     {},
   )
   aw(...decision(id, 'a.txt', 'b.txt'))

@@ -155,7 +155,7 @@ test('默认主备、手动点名、路径检查、并发互斥与只读模式',
   assert.equal(command(['run', 'build', '../other', '--dry-run']).status, 1)
   const id = randomUUID()
   save(
-    f('.agent-workflow/runtime/runs/' + id + '.json'),
+    path.join(r.state, 'runs', id + '.json'),
     json({ id, root: r.root, pid: process.pid, status: 'running', provider: 'codex' }),
   )
   // Keep this admission check independent of any platform on the tester's PATH.
@@ -174,7 +174,7 @@ test('离线模拟额度切换、容量重试、失败停止和报告复查', as
     write('task.md', 'test')
     write('other.md', 'initial')
     const id = randomUUID(),
-      jobFile = f('.agent-workflow/runtime/runs/' + id + '.json')
+      jobFile = path.join(r.state, 'runs', id + '.json')
     const baseline = hash(json(['test', git(r.root, 'rev-parse', 'HEAD'), 'main']))
     const job = {
       id,
@@ -286,7 +286,16 @@ test('按原文更新 2.0 的接手命令，保留用户改写的指引', (t) =>
   write('AGENTS.md', 'custom')
   install(r, 'init', [])
   const before = text(f('AGENTS.md'))
-  const legacy = before.replace('status --pending --json。', 'status。').replace(/\n/g, '\r\n')
+  // Freeze actual earlier output independently of the current installation template.
+  const legacy = [
+    'custom',
+    '',
+    '<!-- agent-workflow:start -->',
+    '执行者只处理收到的任务书。主会话先读 .agent-workflow/WORKFLOW.md，按用户要求和角色分工推进。Comet 遵循官方技能。',
+    '没有启动提示时，首次获准开发运行 agent-workflow ensure --host <当前平台> --json。只读接手仅查 agent-workflow status。',
+    '只读直接做，小改先 assess，扩围先复评。大任务按任务书派发。原生结果由宿主收取，仅外部任务复验后用 done。',
+    '<!-- agent-workflow:end -->',
+  ].join('\r\n')
   assert.notEqual(legacy.replace(/\r\n/g, '\n'), before)
   write('AGENTS.md', legacy)
   install(r, 'update', [])

@@ -30,7 +30,7 @@ test('交接按本地分钟分档，重名保留两份，Comet 根目录可跟�
   const { r, c, f } = fixture(t)
   const date = new Date(2026, 11, 18, 8, 7)
   const first = prepare(r, c, '订单去重', date)
-  assert.equal(first.target, 'workflow/handoff/HANDOFF_20261218_0807_订单去重.md')
+  assert.equal(first.target, 'docs/workflow/handoff/HANDOFF_20261218_0807_订单去重.md')
   save(f(first.target), 'preserve')
   const next = prepare(r, c, '订单去重', date)
   assert.match(next.target, /_2\.md$/)

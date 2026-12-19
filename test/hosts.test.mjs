@@ -33,7 +33,7 @@ function project(t) {
   const env = { ...process.env }
   for (const k of Object.keys(env))
     if (
-      /^(AGENT_WORKFLOW_|CODEX_THREAD_ID|CODEX_SESSION_ID|CLAUDECODE|CLAUDE_CODE_SESSION_ID|AGY_SESSION_ID|ANTIGRAVITY_SESSION_ID|GEMINI_CLI|GEMINI_SESSION_ID|COPILOT_SESSION_ID|CURSOR_AGENT|CURSOR_TRACE_ID|KIRO_SESSION_ID|QWEN_CODE_SESSION_ID|OPENCODE)/.test(
+      /^(AGENT_WORKFLOW_(?!DATA_DIR$)|CODEX_THREAD_ID|CODEX_SESSION_ID|CLAUDECODE|CLAUDE_CODE_SESSION_ID|AGY_SESSION_ID|ANTIGRAVITY_SESSION_ID|GEMINI_CLI|GEMINI_SESSION_ID|COPILOT_SESSION_ID|CURSOR_AGENT|CURSOR_TRACE_ID|KIRO_SESSION_ID|QWEN_CODE_SESSION_ID|OPENCODE)/.test(
         k,
       )
     )
@@ -111,7 +111,7 @@ test('九平台切换、同平台再次接手和无写入状态检查，共用�
     const first = boot(h)
     assert.equal(first.host.state, 'installed')
     assert.match(first.instructions, /run build/)
-    assert.match(first.instructions, /run build \.agent-workflow\/tasks\/feature\.md/)
+    assert.match(first.instructions, /run build docs\/workflow\/tasks\/feature\.md/)
     assert.match(first.instructions, /复验通过后执行 agent-workflow done/)
     assert.match(first.instructions, /能并行就同时派发/)
     assert.match(first.instructions, /每 20 分钟查看运行检查/)
@@ -264,7 +264,7 @@ test('派发、切换平台时保留待核验证据、按需关联复查，拒�
   const replacement = run('review', 'task.md', '--for', id, '--wait')
   aw('done', replacement, 'A1: independent verification')
   aw('done', id, 'checked output.txt')
-  assert.ok(!JSON.parse(aw('status','--active','--json')).jobs.some(job => job.id === id))
+  assert.ok(!JSON.parse(aw('status', '--active', '--json')).jobs.some((job) => job.id === id))
   assert.equal(boot('claude').host.state, 'installed')
   assert.equal(parse(record(r, id)).status, 'done')
   assert.match(call(['reject', replacement, 'late withdrawal'], '', {}, 1), /不能单独撤回/)
@@ -300,7 +300,7 @@ test('同步执行复用真实执行器进程，保留失败记录、禁止递�
   assert.equal(first.status, 'failed')
   assert.equal(first.attempts, 1)
   save(f('task.md'), 'A1 SECOND')
-  assert.match(text(f('.agent-workflow/WORKFLOW.md')), /retry .*不另加 --wait/)
+  assert.match(text(f('.claude/skills/agent-workflow/references/verification.md')), /retry .*不另加 --wait/)
   assert.match(call(['retry', first.id, '--host', 'codex', '--wait'], '', {}, 1), /retry 只接收原任务编号/)
   assert.equal(parse(record(r, first.id)).status, 'failed')
   assert.match(aw('retry', first.id, '--host', 'codex'), /success second/)

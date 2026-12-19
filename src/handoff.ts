@@ -22,20 +22,23 @@ const legacy = 'docs/HANDOFF.md'
 export function latest(r: Repo, c: Config) {
   if (c.documents.handoff !== 'auto') return c.documents.handoff
   const current = directory(r, c)
-  const dir =
-    current === records.root + '/handoff' && !c.documents.handoffDir && !fs.existsSync(file(r.root, current))
-      ? 'docs/handoff'
-      : current
-  const abs = file(r.root, dir)
-  if (!fs.existsSync(abs)) return legacy
-  const found = fs
-    .readdirSync(abs, { withFileTypes: true })
-    .filter((x) => x.isFile() && /^HANDOFF_\d{8}_\d{4}_.+\.md$/.test(x.name))
-    .map((x) => ({
-      name: dir + '/' + x.name,
-      date: x.name.slice(8, 21),
-      time: fs.statSync(file(r.root, dir + '/' + x.name)).mtimeMs,
-    }))
+  const dirs =
+    current === records.root + '/handoff' && !c.documents.handoffDir
+      ? [current, ...records.legacyHandoffs]
+      : [current]
+  const found = dirs
+    .flatMap((dir) => {
+      const abs = file(r.root, dir)
+      if (!fs.existsSync(abs)) return []
+      return fs
+        .readdirSync(abs, { withFileTypes: true })
+        .filter((x) => x.isFile() && /^HANDOFF_\d{8}_\d{4}_.+\.md$/.test(x.name))
+        .map((x) => ({
+          name: dir + '/' + x.name,
+          date: x.name.slice(8, 21),
+          time: fs.statSync(file(r.root, dir + '/' + x.name)).mtimeMs,
+        }))
+    })
     .sort((a, b) => b.date.localeCompare(a.date) || b.time - a.time || b.name.localeCompare(a.name))
   return found[0]?.name ?? legacy
 }
