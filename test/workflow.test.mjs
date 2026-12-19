@@ -308,6 +308,20 @@ test('按原文更新 2.0 的接手命令，保留用户改写的指引', (t) =>
   assert.equal(text(f('AGENTS.md')), custom)
 })
 
+test('中文归档写入与替换不留临时文件，目标冲突时保留原目录并清理失败的写入', (t) => {
+  const root = tempProject(t, 'workflow save ')
+  const name = '2026-12-19-编辑器迁移-2b7ad8254bfd.md'
+  const file = path.join(root, name)
+  save(file, 'first')
+  save(file, 'second')
+  assert.equal(text(file), 'second')
+  const dir = path.join(root, 'occupied')
+  fs.mkdirSync(dir)
+  assert.throws(() => save(dir, 'conflict'))
+  assert.ok(fs.statSync(dir).isDirectory())
+  assert.deepEqual(fs.readdirSync(root).sort(), [name, 'occupied'])
+})
+
 test('Windows 读取者短暂占用记录时原子替换仍能完成', { skip: process.platform !== 'win32' }, async (t) => {
   const root = tempProject(t, 'workflow lock ')
   const file = path.join(root, 'job.json')

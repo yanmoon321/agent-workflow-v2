@@ -128,8 +128,10 @@ export function save(f: string, s: string, mode = 0o600) {
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait)
       }
     }
-  } finally {
+  } catch (error) {
+    // A successful rename already consumed the temporary file.
     fs.rmSync(tmp, { force: true })
+    throw error
   }
 }
 export function parse(f: string) {
