@@ -1,7 +1,7 @@
 import { active, jobs, type Job } from './jobs.js'
 import { disjoint, pendingConflict } from './ownership.js'
 import { checkReferences, baseline } from './policy.js'
-import { snapshot } from './runtime.js'
+import { snapshot, deliverySnapshot } from './runtime.js'
 import { file, text, type Repo } from './workspace.js'
 import type { Config } from './schema.js'
 
@@ -27,9 +27,41 @@ export function verifyReferences(r: Repo, j: Job, config?: Config) {
   if (!j.readOnly && j.references) checkReferences(r, text(file(r.root, j.task)), j.references, config)
 }
 
-export function assertCurrent(r: Repo, j: Job) {
+// A full snapshot mismatch can be accounted for only by a contiguous chain of
+// successful non-overlapping workers. Never bless an arbitrary change outside owns.
+function accountedFor(r: Repo, j: Job, now: string) {
+  if (!j.delivery || !j.owns?.length || j.readOnly || j.requireReview || j.parent || !j.end || !j.snapshot)
+    return false
+  if (deliverySnapshot(r, j.owns) !== j.delivery) return false
+  const history = jobs(r)
+  if (history.some((x) => x.parent === j.id && ['running', 'review', 'done'].includes(x.status))) return false
+  let cursor = j.snapshot
+  const later = history
+    .filter((x) => x.root === r.root && x.start >= j.end! && !x.readOnly && x.id !== j.id)
+    .sort((a, b) => a.start.localeCompare(b.start))
+  for (const next of later) {
+    if (
+      next.initialSnapshot !== cursor ||
+      !next.snapshot ||
+      !next.delivery ||
+      !next.owns?.length ||
+      !['review', 'done'].includes(next.status)
+    )
+      continue
+    disjoint(j.owns, next.owns)
+    cursor = next.snapshot
+    if (cursor === now) return true
+  }
+  return false
+}
+export function assertCurrent(r: Repo, j: Job, allowIndependent = false) {
   if (j.root !== r.root) throw Error('请在原任务 worktree 中执行')
   verifyReferences(r, j)
-  if (!j.revision || baseline(r, j.task) !== j.revision || snapshot(r) !== j.snapshot)
+  if (!j.revision || baseline(r, j.task) !== j.revision)
     throw Error('现场、任务书或分支变化，请重新核对后退回或关闭任务')
+  const now = snapshot(r)
+  if (now === j.snapshot) return
+  if (!allowIndependent || !accountedFor(r, j, now))
+    throw Error('现场、任务书或分支变化，请重新核对后退回或关闭任务')
+  console.warn('其他独立派发已修改工作区。以主会话本次提供的复验证据为准。')
 }

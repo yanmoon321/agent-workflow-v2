@@ -60,13 +60,14 @@ export function transition(r: Repo, c: Config, action: string, id: string, args:
     } else if (action === 'done') {
       if (j.status !== 'review' || !fs.existsSync(report(r, id)) || !text(report(r, id)).trim())
         throw Error('仅能确认有报告的待复查任务')
-      assertCurrent(r, j)
+      const proof = args.join(' ').trim()
+      const independent = !!proof && !p.crossReview.includes(j.role) && !p.independentReview.includes(j.role)
+      assertCurrent(r, j, independent)
       if (j.parent) {
         const parent: Job = readJob(record(r, j.parent))
         if (!canReview(r, parent) || parent.snapshot !== j.snapshot) throw Error('关联的实现任务已经变化')
         assertCurrent(r, parent)
       }
-      const proof = args.join(' ').trim()
       verifyProof(j, p, proof)
       verifyReviews(j, p, jobs(r))
       j.status = 'done'

@@ -1,3 +1,4 @@
+import { migrateIndex } from './catalog-migration.js'
 import { workerId } from './actor.js'
 import {
   upgradePlatformKeys,
@@ -20,7 +21,20 @@ import * as path from 'node:path'
 import { gitHooks } from './git-workflow.js'
 import { config } from './config.js'
 import { roleDefaults } from './roles.js'
-import { type Repo, file, git, text, parse, hash, save, json, meta, locked, templates } from './workspace.js'
+import {
+  type Repo,
+  file,
+  git,
+  text,
+  parse,
+  hash,
+  save,
+  json,
+  meta,
+  locked,
+  templates,
+  records,
+} from './workspace.js'
 import { type Config, jsonSchema } from './schema.js'
 
 const assets: Record<string, string> = {
@@ -32,8 +46,6 @@ const assets: Record<string, string> = {
     ]),
   ),
   [meta + '/WORKFLOW.md']: 'WORKFLOW.md',
-  'docs/AI-NOTES.md': 'AI-NOTES.md',
-  'docs/BACKLOG.md': 'BACKLOG.md',
   ...Object.fromEntries(templateNames.map((x) => [meta + '/templates/' + x + '.md', x + '.md'])),
 }
 const skillBase = (host?: Host) => (host === 'claude' ? '.claude' : '.agents') + '/skills/agent-workflow/'
@@ -184,6 +196,10 @@ function applyInstall(
   plan.full ||= args.includes('--full') || Object.keys(plan.assets).some((n) => n.includes('/templates/'))
   if (!remove) {
     plan.git ||= args.includes('--git-hooks')
+  }
+  if (!remove && exists) {
+    migrateIndex(r)
+    delete plan.assets[records.legacyIndex]
   }
   if (!remove) upgradeConfig(r, initial)
   syncAssets(r, plan, remove, cfg)

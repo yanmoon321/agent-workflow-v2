@@ -124,13 +124,15 @@ test('升级时先接手旧报告，待复查的工作树快照保持有效，�
   assert.equal(jobs(r)[0].id, id)
   aw('close', id, 'reviewed')
   aw('update')
-  assert.match(text(f(name)), /docs\/handoff\//)
+  assert.match(text(f(name)), /workflow\/handoff\//)
   assert.equal(jobs(r)[0].status, 'closed')
 })
 
 test('损坏历史单独报告，写入检查保守拒绝，旧记录仍可读', (t) => {
   const { r, f, aw } = fixture(t)
-  const good = randomUUID(), broken = randomUUID(), mismatch = randomUUID()
+  const good = randomUUID(),
+    broken = randomUUID(),
+    mismatch = randomUUID()
   const target = (id) => path.join(r.state, 'runs', id + '.json')
   save(target(good), json({ id: good, root: r.root, status: 'closed', provider: 'gpt' }))
   save(target(broken), '{"privateId":"do-not-echo"')

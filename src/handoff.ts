@@ -3,7 +3,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { artifactRoot } from './comet.js'
 import { template } from './docs.js'
-import { file, git, hash, type Repo } from './workspace.js'
+import { file, git, hash, records, type Repo } from './workspace.js'
 import { type Config } from './schema.js'
 
 export const handoffReminder = (r: Repo) => path.join(r.state, 'handoff', hash(r.root))
@@ -13,14 +13,19 @@ function directory(r: Repo, c: Config) {
     file(r.root, c.documents.handoffDir)
     return c.documents.handoffDir.replaceAll('\\', '/').replace(/\/+$/, '')
   }
-  const dir = path.posix.join(artifactRoot(r), 'handoff')
+  const base = artifactRoot(r)
+  const dir = path.posix.join(base === 'docs' ? records.root : base, 'handoff')
   file(r.root, dir)
   return dir
 }
 const legacy = 'docs/HANDOFF.md'
 export function latest(r: Repo, c: Config) {
   if (c.documents.handoff !== 'auto') return c.documents.handoff
-  const dir = directory(r, c)
+  const current = directory(r, c)
+  const dir =
+    current === records.root + '/handoff' && !c.documents.handoffDir && !fs.existsSync(file(r.root, current))
+      ? 'docs/handoff'
+      : current
   const abs = file(r.root, dir)
   if (!fs.existsSync(abs)) return legacy
   const found = fs

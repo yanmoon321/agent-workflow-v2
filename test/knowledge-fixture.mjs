@@ -10,7 +10,7 @@ import { install } from '../dist/install.js'
 
 export const base =
   'schema: comet.project.v1\ndefault_workflow: native\nnative:\n  artifact_root: docs\nknowledge:\n  provider: local\n'
-export function fixture(t, opts = []) {
+export function fixture(t, opts = [], commit = true) {
   const root = tempProject(t, 'aw local notes ')
   const f = (p) => path.join(root, p)
   const write = (p, s) => save(f(p), s)
@@ -18,18 +18,19 @@ export function fixture(t, opts = []) {
   git(root, 'init', '-q', '-b', 'main')
   write('src/editor.ts', 'test')
   git(root, 'add', 'src/editor.ts')
-  git(
-    root,
-    '-c',
-    'user.name=Fixture',
-    '-c',
-    'user.email=f@local.invalid',
-    '-c',
-    'commit.gpgsign=false',
-    'commit',
-    '-qm',
-    'test',
-  )
+  if (commit)
+    git(
+      root,
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=f@local.invalid',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-qm',
+      'test',
+    )
   const r = repo(root)
   install(r, 'init', opts, data(templateYaml()))
   const c = config(r)

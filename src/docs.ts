@@ -1,6 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { file, asset, locked, templates, save, text, type Repo } from './workspace.js'
+import { file, asset, locked, templates, save, text, records, type Repo } from './workspace.js'
 
 export const rule = text(path.join(templates, 'WORKFLOW.md'))
   .split('<!-- session -->')[1]
@@ -67,7 +67,8 @@ export function handoffPrompt(r: Repo, target: string) {
   return sectionsMap.get('新会话提示词')?.trim() ?? ''
 }
 export function backlog(r: Repo, [action, ...args]: string[]) {
-  const dst = file(r.root, 'docs/BACKLOG.md')
+  const oldPath = file(r.root, 'docs/BACKLOG.md')
+  const dst = fs.existsSync(oldPath) ? oldPath : file(r.root, records.root + '/BACKLOG.md')
   locked(r.state, () => {
     const old = fs.existsSync(dst) ? text(dst) : text(path.join(templates, 'BACKLOG.md'))
     if (!action || action === 'list') {

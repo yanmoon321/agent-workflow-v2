@@ -10,10 +10,24 @@ const foundation = new Set(['actor', 'workspace', 'providers', 'host-context', '
 const hooks = new Set(['session', 'native', 'write-intent', 'authority', 'document-session', 'approval'])
 const external = new Set(['dispatch', 'invocation', 'execution', 'lifecycle', 'monitor', 'attempt'])
 const configuration = new Set(['yaml-config', 'config', 'config-view', 'settings', 'setup'])
-const projectDocs = new Set(['knowledge', 'history', 'module-index', 'index-sync'])
+const projectDocs = new Set([
+  'knowledge',
+  'history',
+  'module-index',
+  'index-sync',
+  'catalog',
+  'catalog-migration',
+  'relevance',
+])
 const allowed = (from, to) => {
   // No knowledge lookup in startup, dispatch or hooks. The CLI loads one command boundary on demand.
-  if (projectDocs.has(to) && !projectDocs.has(from) && !(from === 'cli' && to === 'knowledge')) return false
+  if (
+    projectDocs.has(to) &&
+    !projectDocs.has(from) &&
+    !(from === 'cli' && to === 'knowledge') &&
+    !(from === 'install' && to === 'catalog-migration')
+  )
+    return false
   if (projectDocs.has(from) && (external.has(to) || hooks.has(to) || configuration.has(to))) return false
   if (to === 'cli') return false
   if (foundation.has(from)) return foundation.has(to)

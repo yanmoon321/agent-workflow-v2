@@ -78,6 +78,8 @@ const receipt = z.looseObject({
   references: z.string().optional(),
   revision: z.string().optional(),
   snapshot: z.string().optional(),
+  initialSnapshot: z.string().optional(),
+  delivery: z.string().optional(),
   error: z.string().optional(),
 })
 export type Job = z.infer<typeof receipt>
@@ -177,6 +179,8 @@ export function outstanding(r: Repo) {
   let digest: string | undefined
   return (
     local.find(active) ??
-    local.find((j) => j.status === 'review' && j.snapshot && j.snapshot === (digest ??= snapshot(r)))
+    local.find(
+      (j) => j.status === 'review' && j.snapshot && (j.delivery || j.snapshot === (digest ??= snapshot(r))),
+    )
   )
 }

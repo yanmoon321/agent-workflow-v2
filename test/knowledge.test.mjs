@@ -19,11 +19,11 @@ const example = [
 const lesson = ['editor', '回包', '只接受最新版本，已用乱序响应验证', 'src/editor.ts']
 test('普通需求按内容重试幂等，同日同名的不同决策分别保留，手改不被覆盖', (t) => {
   const { r, f, read, write, call } = fixture(t)
-  assert.equal(fs.existsSync(f('docs/worklog')), false)
+  assert.equal(fs.existsSync(f('workflow/history')), false)
   const when = new Date(2026, 1, 1, 23, 59)
   recordWork(r, example, when)
-  const names = () => fs.readdirSync(f('docs/worklog'))
-  const target = 'docs/worklog/' + names()[0]
+  const names = () => fs.readdirSync(f('workflow/history'))
+  const target = 'workflow/history/' + names()[0]
   assert.match(target, /2026-02-01-编辑器-自动保存/)
   assert.match(read(target), /弱网未测/)
   recordWork(r, example, when)
@@ -33,23 +33,27 @@ test('普通需求按内容重试幂等，同日同名的不同决策分别保�
   write(target, '人工补充')
   assert.throws(() => recordWork(r, example, when), /修改/)
   assert.equal(read(target), '人工补充')
-  write('.gitignore', 'docs/\n')
+  write('.gitignore', 'workflow/\n')
   const res = call(['record', ...example])
   assert.match(res.stderr, /Git 忽略/)
-  assert.match(res.stdout, /docs\/worklog\//)
-  assert.equal(fs.existsSync(f('docs/AI-NOTES.md')), false)
+  assert.match(res.stdout, /workflow\/history\//)
+  assert.equal(fs.existsSync(f('.agent-workflow/modules.json')), false)
 })
 
 test('新模块自动登记，同键更新，不丢其他条目、手写小节、路径映射和换行', (t) => {
   const { r, c, write, read, f, call } = fixture(t, ['--full'])
-  const idx = 'docs/AI-NOTES.md',
-    note = 'docs/ai-notes/editor.md'
+  const idx = '.agent-workflow/modules.json',
+    note = 'workflow/notes/editor.md'
   const header =
-    '\uFEFF# 原有索引\r\n\r\n### other\r\n- 笔记：\x60docs/ai-notes/other.md\x60\r\n- 代码：\x60src/editor.ts\x60\r\n'
-  write(idx, header)
-  write('docs/ai-notes/other.md', '另一个模块')
+    '\uFEFF# 原有索引\r\n\r\n### other\r\n- 笔记：\x60workflow/notes/other.md\x60\r\n- 代码：\x60src/editor.ts\x60\r\n'
+  write('docs/AI-NOTES.md', header)
+  install(r, 'update', [])
+  assert.equal(fs.existsSync(f('docs/AI-NOTES.md')), false)
+  const backup = fs.readdirSync(f('.agent-workflow/runtime/backups'))[0]
+  assert.equal(fs.readFileSync(f('.agent-workflow/runtime/backups/' + backup), 'utf8'), header)
+  write('workflow/notes/other.md', '另一个模块')
   setNote(r, c, lesson)
-  assert.ok(fs.readFileSync(f(idx), 'utf8').startsWith(header))
+  assert.equal(JSON.parse(read(idx)).modules.other.note, 'workflow/notes/other.md')
   const first = read(idx)
   setNote(r, c, lesson)
   setNote(r, c, ['editor', '第二条', '保留本地草稿'])
@@ -58,8 +62,8 @@ test('新模块自动登记，同键更新，不丢其他条目、手写小节�
   write(note, read(note) + '\n## 自定义段\n人工保留\n')
   write('src/session.ts', 'new')
   setNote(r, c, ['editor', '回包', '按会话递增，双标签页实测通过', 'src/session.ts'])
-  assert.equal(read(idx).split('### editor').length, 2)
-  assert.doesNotMatch(read(idx), /(?<!\r)\n/)
+  assert.deepEqual(Object.keys(JSON.parse(read(idx)).modules), ['other', 'editor'])
+  assert.deepEqual(JSON.parse(read(idx)).modules.editor.sources, ['src/session.ts'])
   assert.match(read(note), /保留本地草稿/)
   assert.match(read(note), /人工保留/)
   assert.doesNotMatch(read(note), /只接受最新版本/)
@@ -91,24 +95,25 @@ test('未授权路径、无效内容、超长条目及符号链接不会写到�
   assert.throws(() => setNote(r, c, ['one', 'key', 'text', '.git/config']))
   assert.throws(() => setNote(r, c, ['one', 'key', 'text', 'src/x.ts']))
   assert.throws(() => setNote(r, c, ['one', 'key', 'text']))
-  assert.equal(fs.existsSync(f('docs/AI-NOTES.md')), false)
-  write('docs/ai-notes/editor.md', '用户手工文档')
+  assert.equal(fs.existsSync(f('.agent-workflow/modules.json')), false)
+  write('workflow/notes/editor.md', '用户手工文档')
   assert.throws(() => setNote(r, c, lesson), /未登记/)
   const alias = f('outside')
   fs.mkdirSync(alias)
-  fs.symlinkSync(alias, f('docs/worklog'), process.platform === 'win32' ? 'junction' : 'dir')
+  fs.symlinkSync(alias, f('workflow/history'), process.platform === 'win32' ? 'junction' : 'dir')
   assert.throws(() => recordWork(r, example), /符号链接/)
   assert.throws(() => recall(r, ['自动保存']), /符号链接/)
   assert.deepEqual(fs.readdirSync(alias), [])
-  fs.unlinkSync(f('docs/worklog'))
+  fs.unlinkSync(f('workflow/history'))
   write(
     'docs/AI-NOTES.md',
-    '### editor\n- 笔记：\x60docs/ai-notes/editor.md\x60\n- 代码：\x60src/editor.ts\x60\n',
+    '### editor\n- 笔记：\x60workflow/notes/editor.md\x60\n- 代码：\x60src/editor.ts\x60\n',
   )
+  install(r, 'update', [])
   c.documents.noteBudgetKiB = 1
-  write('docs/ai-notes/editor.md', '测'.repeat(341))
+  write('workflow/notes/editor.md', '测'.repeat(341))
   assert.throws(() => setNote(r, c, lesson), /容量/)
-  assert.equal(read('docs/ai-notes/editor.md'), '测'.repeat(341))
+  assert.equal(read('workflow/notes/editor.md'), '测'.repeat(341))
 })
 
 test('保护外部复验快照，拒绝外部执行者和可识别的原生子会话代写', (t) => {
@@ -153,14 +158,14 @@ test('保护外部复验快照，拒绝外部执行者和可识别的原生子�
   assert.throws(() => setNote(r, c, lesson), /待复验/)
   assert.throws(() => connectNotes(r), /待复验/)
   assert.match(call(['index', 'set', 'editor', 'src/editor.ts'], {}, 1).stderr, /待复验/)
-  assert.equal(fs.existsSync(f('docs/worklog')), false)
+  assert.equal(fs.existsSync(f('workflow/history')), false)
 })
 
 test('按需查询有界，未知位置不读取，深查要求本地知识来源', (t) => {
   const { r, c, f, read, write, call } = fixture(t)
   for (let i = 0; i < 20; i++)
     write(
-      'docs/worklog/2026-04-' + String(i + 1).padStart(2, '0') + '-编辑器.md',
+      'workflow/history/2026-04-' + String(i + 1).padStart(2, '0') + '-编辑器.md',
       '# 编辑器\n' + '经验'.repeat(8000),
     )
   write('private.txt', 'MUST_NOT_SHOW')
@@ -180,7 +185,7 @@ test('按需查询有界，未知位置不读取，深查要求本地知识来�
   }
   const ev = { hook_event_name: 'SessionStart', session_id: 'fresh' }
   const a = hostHook(r, c, 'codex', ev)
-  fs.writeFileSync(f('docs/AI-NOTES.md'), '故障历史'.repeat(200000))
+  fs.writeFileSync(f('.agent-workflow/modules.json'), '故障历史'.repeat(200000))
   assert.deepEqual(hostHook(r, c, 'codex', ev), a)
   assert.doesNotMatch(JSON.stringify(a), /MUST_NOT_SHOW|故障历史|编辑器/)
 })
@@ -198,7 +203,7 @@ test('显式接入 Comet 保留用户配置，可重复运行，项目无须启�
   assert.match(linked, /# 保留/)
   assert.doesNotMatch(linked, /(?<!\r)\n/)
   const next = parse(orig)
-  next.knowledge.local.include.push('docs/worklog/**/*.md', 'docs/ai-notes/**/*.md')
+  next.knowledge.local.include.push('workflow/history/**/*.md', 'workflow/notes/**/*.md')
   assert.deepEqual(parse(linked), next)
   connectNotes(r)
   assert.equal(read(cfg), linked)
@@ -213,8 +218,8 @@ test('显式接入 Comet 保留用户配置，可重复运行，项目无须启�
     XDG_CACHE_HOME: f('cache'),
     XDG_CONFIG_HOME: f('conf'),
   }
-  assert.match(call(['recall', '--deep', '单调版本号'], local).stdout, /docs\/worklog\//)
-  assert.match(call(['recall', '--deep', '乱序响应验证'], local).stdout, /docs\/ai-notes\//)
+  assert.match(call(['recall', '--deep', '单调版本号'], local).stdout, /workflow\/history\//)
+  assert.match(call(['recall', '--deep', '乱序响应验证'], local).stdout, /workflow\/notes\//)
   assert.equal(fs.existsSync(f('docs/comet/changes')), false)
   assert.equal(read(cfg), linked)
 })
@@ -225,12 +230,12 @@ test('按原始模块范围检索，更新索引不覆盖自定义路径描述�
   for (const custom of [
     '### editor\n- 笔记：\x60other.md\x60\n- 代码：\x60src\x60\n',
     '### editor\n### Editor\n',
-    '### editor\n- 笔记：\x60docs/ai-notes/editor.md\x60\n- 代码：\x60src\x60 人工说明\n',
+    '### editor\n- 笔记：\x60workflow/notes/editor.md\x60\n- 代码：\x60src\x60 人工说明\n',
   ]) {
     write(p, custom)
-    write('docs/ai-notes/editor.md', '人工维护')
+    write('workflow/notes/editor.md', '人工维护')
     assert.throws(() => setNote(r, c, lesson))
-    assert.equal(read('docs/ai-notes/editor.md'), '人工维护')
+    assert.equal(read('workflow/notes/editor.md'), '人工维护')
     assert.equal(read(p), custom)
   }
 })
@@ -239,16 +244,16 @@ test('同键幂等，迁移多条路径，手写备注与不相干模块保持�
   const { r, c, write, read, f } = fixture(t)
   write('src/models.ts', 'source')
   setNote(r, c, [...lesson, 'src/models.ts'])
-  const first = read('docs/AI-NOTES.md')
+  const first = read('.agent-workflow/modules.json')
   setNote(r, c, lesson.slice(0, 3))
-  assert.equal(read('docs/AI-NOTES.md'), first)
+  assert.equal(read('.agent-workflow/modules.json'), first)
   write('src/new.ts', 'replacement')
   fs.unlinkSync(f('src/models.ts'))
   setNote(r, c, [...lesson, 'src/new.ts'])
-  assert.match(read('docs/AI-NOTES.md'), /src\/new\.ts/)
-  assert.doesNotMatch(read('docs/AI-NOTES.md'), /src\/models\.ts/)
+  assert.match(read('.agent-workflow/modules.json'), /src\/new\.ts/)
+  assert.doesNotMatch(read('.agent-workflow/modules.json'), /src\/models\.ts/)
   assert.throws(() => recordWork(r, ['任务', 'Authorization: Bearer fixture-secret-value', '未测']), /私密/)
-  assert.equal(fs.existsSync(f('docs/worklog')), false)
+  assert.equal(fs.existsSync(f('workflow/history')), false)
 })
 
 test('配置缺失、非法或引用共享 YAML 节点时不自动初始化、不切换来源', (t) => {
@@ -281,4 +286,13 @@ test('标准读取无需解析角色配置，写入、原生调用和旧版确�
   for (const tool of ['Edit', 'spawn_agent'])
     assert.ok(call(['hook', '--host', 'codex'], {}, 2, input(tool)).stderr)
   assert.ok(call(['hook'], {}, 2, input('exec_command')).stderr)
+})
+
+test('首次提交前仍能读取笔记，提醒主会话核对时效', (t) => {
+  const { r, c, call } = fixture(t, [], false)
+  setNote(r, c, lesson)
+  const result = call(['notes', 'editor'])
+  assert.match(result.stdout, /可能过期/)
+  assert.match(result.stdout, /只接受最新版本/)
+  assert.match(result.stderr, /Git 历史/)
 })

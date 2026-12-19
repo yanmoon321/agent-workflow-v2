@@ -1,14 +1,14 @@
 import fs from 'node:fs'
 import { archives, searchLocal } from './comet.js'
 import { body } from './docs.js'
-import { index, logDir, noteDir, modules, matches, type Entry } from './module-index.js'
-import { file, type Repo } from './workspace.js'
+import { heading, logDir, noteDirs } from './catalog.js'
+import { context, type MatchedModule } from './relevance.js'
+import { file, records, type Repo } from './workspace.js'
 
 const limit = (s: string, n: number) => {
   const chars = Array.from(s)
   return chars.length <= n ? s : chars.slice(0, n - 1).join('') + '…'
 }
-const norm = (s: string) => s.toLowerCase().replace(/[\s._-]/g, '')
 function compact(s: string, max: number) {
   return limit(
     s
@@ -18,7 +18,7 @@ function compact(s: string, max: number) {
     max,
   )
 }
-function excerpt(r: Repo, name: string) {
+function prefix(r: Repo, name: string) {
   try {
     const f = file(r.root, name)
     if (!fs.statSync(f).isFile()) return ''
@@ -26,19 +26,20 @@ function excerpt(r: Repo, name: string) {
     try {
       const buf = Buffer.alloc(1024)
       const count = fs.readSync(fd, buf, 0, buf.length, 0)
-      return compact(
-        buf
-          .toString('utf8', 0, count)
-          .replace(/\uFFFD$/, '')
-          .replace(/^\uFEFF?# .*\r?\n/, ''),
-        144,
-      )
+      return buf
+        .toString('utf8', 0, count)
+        .replace(/\uFFFD$/, '')
+        .replace(/^\uFEFF/, '')
     } finally {
       fs.closeSync(fd)
     }
   } catch {
-    return '请核对原文'
+    return ''
   }
+}
+
+function excerpt(r: Repo, name: string) {
+  return compact(prefix(r, name).replace(/^# .*\r?\n/, ''), 144)
 }
 
 type Item = { date: string; kind: string; name: string; path: string; document: string }
@@ -56,7 +57,7 @@ function list(r: Repo, dir: string, kind: string, document: string) {
   return rows
 }
 function timeline(r: Repo) {
-  const items = list(r, logDir, '普通', '')
+  const items = [...list(r, logDir, '普通', ''), ...list(r, records.legacyLog, '普通', '')]
   try {
     for (const source of archives(r)) {
       try {
@@ -71,43 +72,11 @@ function timeline(r: Repo) {
   return items
 }
 
-function context(r: Repo, query: string) {
-  const key = query.replaceAll('\\', '/').replace(/^\.\//, '')
-  const part = norm(key)
-  if (query && !part) throw Error('需要具体路径或关键词')
-  const all = part ? modules(body(r, index)) : []
-  const related = all.filter(
-    (m) =>
-      matches(m, key) ||
-      norm(m.heading).includes(part) ||
-      m.entries.some((e) => norm(e.name).includes(part) || norm(e.target).includes(part)),
-  )
-  const current = related
-    .filter((m) => !m.retired)
-    .sort((a, b) => Number(matches(b, key)) - Number(matches(a, key)))
-  const names = [
-    ...new Set([
-      part,
-      ...related
-        .flatMap((m) => [m.id, ...m.entries.map((e) => e.name)])
-        .map(norm)
-        .filter((s) => s.length >= 2),
-    ]),
-  ]
-  const refs = related.flatMap((m) => m.refs)
-  return {
-    part,
-    current,
-    select: (item: Item) => {
-      const s = norm(item.name)
-      return (
-        names.some((x) => s.includes(x)) || refs.some((p) => p.startsWith(item.path + '/') || p === item.path)
-      )
-    },
-  }
+function descending(a: Item, b: Item) {
+  return b.date.localeCompare(a.date) || b.path.localeCompare(a.path)
 }
 function ordered(rows: Item[]) {
-  return rows.sort((a, b) => b.date.localeCompare(a.date) || b.path.localeCompare(a.path))
+  return rows.sort(descending)
 }
 
 // Explicit literal scan of primary records only. No persistent cache or automatic full-text scan.
@@ -124,11 +93,11 @@ export function history(r: Repo, args: string[]) {
   }
   if (!Number.isSafeInteger(page) || page < 1 || page > 1_000_000 || (scan && !query))
     throw Error('请核对主题和页码')
-  const select = scan ? undefined : context(r, query).select
+  const select = scan ? undefined : context(r, query, true).score
   let skipped = 0
   const hits = ordered(
     timeline(r).filter((item) => {
-      if (select) return select(item)
+      if (select) return select(item) > 0
       try {
         const content = body(r, item.document)
         if (!content) skipped++
@@ -152,16 +121,17 @@ export function history(r: Repo, args: string[]) {
   )
 }
 
-function describe(r: Repo, m: Entry, part: string) {
-  const entry =
-    m.entries.find((e) => norm(e.name).includes(part) || norm(e.target).includes(part)) ?? m.entries[0]
-  const target = entry ? entry.name + ' ' + entry.target : m.sources[0]
+function describe(r: Repo, { m, feature }: MatchedModule) {
+  const target = feature ? feature.name + ' ' + feature.target : m.sources[0]
   const hint =
-    m.note?.startsWith(noteDir + '/') && /^[\p{L}\p{N}._-]+\.md$/u.test(m.note.slice(noteDir.length + 1))
+    m.note &&
+    noteDirs.some(
+      (dir) => m.note!.startsWith(dir + '/') && /^[\p{L}\p{N}._-]+\.md$/u.test(m.note!.slice(dir.length + 1)),
+    )
       ? excerpt(r, m.note)
       : ''
-  const paths = [target, m.refs[0], m.note].filter(Boolean).join(' ')
-  return limit('模块（核对现状）' + m.heading + ' ' + paths, 187) + (hint ? ' ' + hint : '')
+  const paths = [target, m.refs?.[0], m.note].filter(Boolean).join(' ')
+  return limit('模块（核对现状）' + heading(m) + ' ' + paths, 187) + (hint ? ' ' + hint : '')
 }
 export function search(r: Repo, query: string, deep: boolean) {
   if (deep) {
@@ -171,13 +141,33 @@ export function search(r: Repo, query: string, deep: boolean) {
     console.log(limit(rows.join('\n') || '未命中，请核对知识来源及本地文件。', 1000))
     return
   }
-  const { select, current, part } = context(r, query)
-  const hits = ordered(timeline(r).filter(select))
-  // Reserve a place for the other workflow even after a burst of ordinary work.
+  const { score, current } = context(r, query)
+  const results = timeline(r).map((item) => ({ item, points: score(item) }))
+  // Archive slugs can be opaque. Probe a bounded number of primary titles, never scan bodies here.
+  if (!results.some((x) => x.points >= 65)) {
+    const recent = results
+      .filter((x) => x.item.kind !== '普通')
+      .sort((a, b) => descending(a.item, b.item))
+      .slice(0, 8)
+    for (const row of recent) {
+      const title = /^#\s+([^\r\n]+)/.exec(prefix(r, row.item.document))?.[1]
+      if (title) row.points = Math.max(row.points, score({ name: title, path: row.item.path }))
+    }
+  }
+  const ranked = results
+    .filter((x) => x.points > 0)
+    .sort((a, b) => b.points - a.points || descending(a.item, b.item))
+  const hits = ranked.map((x) => x.item)
   const first = hits[0]
-  const other = first && hits.find((x) => (x.kind === '普通') !== (first.kind === '普通'))
-  const chosen = ordered([...new Set([first, other, ...hits.slice(0, 3)].filter((x) => !!x))].slice(0, 3))
-  const rows = current.slice(0, 2).map((m) => describe(r, m, part))
+  const chosen = hits.slice(0, 3)
+  // Reserve a slot only when the relevance tier ties. Never displace a stronger result.
+  if (chosen.length === 3 && chosen.every((x) => (x.kind === '普通') === (first.kind === '普通'))) {
+    const other = ranked.find(
+      (x) => (x.item.kind === '普通') !== (first.kind === '普通') && x.points === ranked[2].points,
+    )
+    if (other) chosen[2] = other.item
+  }
+  const rows = current.slice(0, 2).map((hit) => describe(r, hit))
   const more = hits.length > chosen.length || current.length > rows.length
   const paths = chosen.map((x) => limit(x.kind + ' ' + x.path, 125))
   const suffix = more ? '\n还有更多，请用 history 或缩小范围。' : ''

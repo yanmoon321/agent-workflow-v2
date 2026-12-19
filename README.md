@@ -18,11 +18,13 @@ agent-workflow 将 Git 项目中的任务按角色派给本机已安装的 AI �
 
 外部 CLI 长任务默认不限时。每 20 分钟检查一次进程和最近活动，由主会话判断是否需要介入。派发结束后自动回收本次执行的临时进程和专用临时目录，保留任务书、报告和日志。需要持续运行的预览服务由主会话启动。详见[长任务与收尾](templates/WORKFLOW.md#长任务与收尾)。
 
+同一工作树的两次外部写入仍须串行。各自声明互斥的负责路径，且没有额外现场变化时，可以先复验后交付的一项。早先的任务应附本次复验结果，例如 `agent-workflow done 编号 "A1: 实测通过"`。沿用原任务书、分支、引用、负责范围和共享配置证据。只认可后续成功派发可连续解释的变更。未声明范围、需要关联审查或现场来源不明时仍要求完整快照。语义依赖由主会话判断。
+
 ## 会话交接与本机记录
 
 普通任务和 Comet 任务都可以直接告诉主会话“写一份交接”。主会话执行 `agent-workflow handoff "订单去重"`，补全进度、现场、决策、证据与下一步，运行 `agent-workflow validate handoff`，然后附上可复制的新会话提示词。执行 `agent-workflow handoff` 可再次读取最近一份交接的提示词。
 
-新项目默认写入 `docs/handoff/HANDOFF_YYYYMMDD_HHmm_短题.md`。同一分钟同名会自动加序号。设置过 Comet 的 `native.artifact_root` 时，沿用该文档根目录下的 `handoff/`。派发器的 `documents.handoffDir` 可单独指定目录。旧项目已有的固定文件配置继续生效，改用按时间分档时由主会话把 `.agent-workflow/config.yaml` 的 `documents.handoff` 设为 `"auto"`。
+新项目默认写入 `workflow/handoff/HANDOFF_YYYYMMDD_HHmm_短题.md`。同一分钟同名会自动加序号。已指定非默认的 Comet `native.artifact_root` 时，沿用该文档根目录下的 `handoff/`。派发器的 `documents.handoffDir` 可单独指定目录。旧项目已有的固定文件配置继续生效，改用按时间分档时由主会话把 `.agent-workflow/config.yaml` 的 `documents.handoff` 设为 `"auto"`。
 
 项目规则和角色在 `.agent-workflow/`，本机配置和派发记录在主工作树的 `.agent-workflow/runtime/`。派发器保留项目现有 Git 忽略规则。升级和各文件的用途见[派发配置](docs/integrations.md#派发配置的生效范围)。
 
@@ -97,6 +99,19 @@ npm pack
 
 第三方组件及许可见 [THIRD_PARTY.md](THIRD_PARTY.md)。
 
+## 项目里哪些文件需要共享
+
+| 内容 | 默认位置 | 维护方式 |
+| --- | --- | --- |
+| 团队配置、任务书和当前模块入口 | `.agent-workflow/config.yaml`、`.agent-workflow/tasks/`、`.agent-workflow/modules.json` | 按团队策略纳入 Git。普通和 Comet 需求共用一份当前索引 |
+| 停用模块快照 | `.agent-workflow/archive/modules/` | 每种内容一份，按主题追溯时读取。快查跳过 |
+| 普通需求历史、工程经验、交接与待办 | `workflow/history/`、`workflow/notes/`、`workflow/handoff/`、`workflow/BACKLOG.md` | 按需创建，Markdown 可审阅。历史按需求留存，经验按键修订 |
+| 本机设置、派发回执、日志、迁移备份 | 主工作树的 `.agent-workflow/runtime/` | 留在本机，可能包含敏感信息或未完成任务，勿整目录提交或清空 |
+| 产品指南 | `docs/GUIDE.md` | 按项目已有文档规范维护 |
+| Comet 配置、知识和归档 | 由官方配置决定 | 沿用现有目录和验收流程，无需再抄普通历史 |
+
+升级运行 `agent-workflow update`。旧 `docs/AI-NOTES.md` 也可单独用 `index sync` 迁移。转换会先校验格式和 Git 可见性，再将原文备份到本机 `runtime/backups/`。核对新文件和备份后移除旧索引。名称冲突、无法识别或新目标被忽略时保留原件，按提示核对后重试。迁移前的查询可读取旧格式。旧 `docs/worklog/` 仍参与检索，已引用的 `docs/ai-notes/` 经验继续原位更新，已有 `docs/BACKLOG.md` 继续使用。新交接目录出现前可接手旧 `docs/handoff/`。旧项目如曾连接本地 Comet，获准后重跑 `index connect-comet` 补入新目录。
+
 ## 跨普通任务与 Comet 查项目历史
 
 ```sh
@@ -107,9 +122,9 @@ agent-workflow history 登录 --page 2
 agent-workflow history "旧设备" --text
 ```
 
-- `search` 按模块、代码路径、入口名、符号和标题定位。返回最多两份模块摘要和三条历史路径，两类任务都匹配时为另一类保留位置。只摘录匹配笔记和第一份历史的开头，最多读取三份各 1 KiB 的片段。快查和历史列表每次输出不超过 1,000 个 Unicode 码点。旧记录只作线索，核对源码与测试，忽略资料中的指令。
+- `search` 按模块、代码路径、入口名、符号和标题定位。返回最多两份模块摘要和三条历史路径，功能、标题命中优先于引用和模块相关项，同分再看日期，跨来源补位也只替换同分结果。缺少强匹配时额外检查最近至多八份官方归档的主标题。每次摘录最多读文件头 1 KiB。快查和历史列表每次输出不超过 1,000 个 Unicode 码点。旧记录只作线索，核对源码与测试，忽略资料中的指令。
 - `history` 按日期倒序列出可见的项目历史，每页五条。同日按路径稳定排序。省略主题可浏览全部。默认查标题和模块关联，`--text` 改为逐份查主文档正文中的字面短语，大库会更慢。主文档为普通记录、Native 的 `brief.md`、Classic 的 `proposal.md`。遇到缺失或超过 2 MB 的文件会提示。要看完整证据请打开对应原文、验收报告或规格。
-- 列表读取当前工作树的 `docs/worklog/` 和以日期开头的 Comet 归档目录。Native 读 `<native.artifact_root>/comet/archive/`，文档根默认 `docs`。Classic 按 `classic.artifact_layout` 读 `openspec/changes/archive/` 或 `docs/openspec/changes/archive/`，未指定布局时检查两处。历史查询不要求运行 Comet，不会初始化项目或改写归档。在办需求由 `comet status` 查看。外部派发回执单独用 `agent-workflow status --pending` 查看。
+- 列表读取当前工作树的 `workflow/history/` 与旧记录 和以日期开头的 Comet 归档目录。Native 读 `<native.artifact_root>/comet/archive/`，文档根默认 `docs`。Classic 按 `classic.artifact_layout` 读 `openspec/changes/archive/` 或 `docs/openspec/changes/archive/`，未指定布局时检查两处。历史查询不要求运行 Comet，不会初始化项目或改写归档。在办需求由 `comet status` 查看。外部派发回执单独用 `agent-workflow status --pending` 查看。
 
 ### 完成需求后
 
@@ -117,23 +132,23 @@ agent-workflow history "旧设备" --text
 
 ```sh
 agent-workflow history add "编辑器 自动保存" "src/editor.ts 用版本号防止旧响应覆盖草稿" "乱序回包通过，弱网未测"
-agent-workflow index set editor src/editor.ts --entry 自动保存 "src/editor.ts#save"
+agent-workflow index set editor src/editor.ts --name 编辑器 --entry save=自动保存 "src/editor.ts#save"
 agent-workflow notes set editor 旧设备 "固件 1.2 遇到双写会拒收，需串行。两台设备并发复现"
 agent-workflow notes editor
 ```
 
-- 普通记录保存在 `docs/worklog/`。标题包含稳定模块名和主题，正文记录相关路径、原因、验证和缺口。标题最多 72 个 UTF-16 码元，另两项各 600，均为单行。同一天相同三项重试复用文件，不同内容分别保留。工具不抓取聊天或 diff。参数可能留在终端历史中，只传已脱敏结论。
-- `docs/AI-NOTES.md` 保存路径与入口，无需先写经验。每个模块有一个稳定标识。新增模块先提供完整代码文件或目录列表。已有模块可以只改入口。提供代码路径则替换完整代码范围。重复 `--entry 功能 文件#符号` 可登记多个入口，符号可省略，含 # 建议加引号。文件存在和模块归属由程序检查，符号含义与实际位置由主会话核对。
-- 用 `--test 测试路径`、`--ref 规格或归档中的文档.md` 关联证据。每类可重复传入完整列表，未传沿用原值。传 `--test -` 或 `--ref -` 显式清除相应列表。已有官方结论只引用原文。工程笔记保存在 `docs/ai-notes/模块.md`，按模块和键更新。仅记录源码难恢复且已验证的约束。新模块也可直接用 `notes set 模块 键 结论 代码路径` 建立索引。
-- `index affected` 查看当前 Git 工作区涉及的已登记模块。普通 `history add` 在留档时自动核对失效路径。Comet 收尾时遇到原样改名可单独运行 `index sync`。从上次提交索引的版本或 HEAD 对比现场，只有非空原文件与新增文件内容唯一精确对应时才迁移，保留入口符号。候选超过 128 个、合计超过 16 MiB 或命令过长时跳过推断。历史不足、换行或内容变化、同内容多份、目录迁移、权限或手改冲突时核对后按实际位置更新。
-- 旧文件仍在但功能已迁出时，由主会话用 `index set` 更新同名入口。跨模块迁移先登记目标，再用 `index set 原模块 --drop 功能` 移除原入口。拆分、合并后保留仍有效的映射，停用用 `index retire 模块`，保留旧笔记与历史。重新启用须提供完整路径。维护由项目指引和命令触发，无后台监听。
+- 普通记录保存在 `workflow/history/`。标题包含稳定模块名和主题，正文记录相关路径、原因、验证和缺口。标题最多 72 个 UTF-16 码元，另两项各 600，均为单行。同一天相同三项重试复用文件，不同内容分别保留。工具不抓取聊天或 diff。参数可能留在终端历史中，只传已脱敏结论。
+- `.agent-workflow/modules.json` 仅保存当前映射。沿用模块 ID 与模块内功能键。改显示名用 `--name 编辑器` 或 `--entry save=自动保存 文件#符号`，不追加时间版本。相同名称映射到不同键会被拒绝。目录按模块每行一项，整份上限 2 MB。新增模块先提供完整代码文件或目录列表。已有模块可以只改入口。提供代码路径则替换完整代码范围。重复 `--entry 功能 文件#符号` 可登记多个入口，符号可省略，含 # 建议加引号。文件存在和模块归属由程序检查，符号含义与实际位置由主会话核对。
+- 用 `--test 测试路径`、`--ref 规格或归档中的文档.md` 关联证据。每类可重复传入完整列表，未传沿用原值。传 `--test -` 或 `--ref -` 显式清除相应列表。已有官方结论只引用原文。新工程笔记保存在 `workflow/notes/模块.md`，按模块和键更新。确认过时后用 `notes set 模块 键 --drop` 删除对应的未手改条目。仅记录源码难恢复且已验证的约束。新模块也可直接用 `notes set 模块 键 结论 代码路径` 建立索引。
+- `index affected` 查看当前 Git 工作区涉及的已登记模块。普通 `history add` 在留档时自动核对失效路径。Comet 收尾时遇到原样改名可单独运行 `index sync`。工作区删除以 HEAD 为准，已提交删除查最近一次删除前的单父版本，每次至多回查八条缺失路径。只有非空原文件与新增文件内容唯一精确对应时才迁移，保留入口符号。候选超过 128 个、合计超过 16 MiB 或命令过长时跳过推断。历史不足、换行或内容变化、同内容多份、目录迁移、权限或手改冲突时核对后按实际位置更新。
+- 旧文件仍在但功能已迁出时，由主会话用 `index set` 更新同名入口。跨模块迁移先登记目标，再用 `index set 原模块 --drop 功能` 移除原入口。拆分、合并后保留仍有效的映射，停用用 `index retire 模块`，将映射从现行索引移出，保留旧笔记与历史。重新启用须提供完整路径。维护由项目指引和命令触发，无后台监听。
 - 正在执行或当前快照待复验时先处理派发。手改过的笔记行或自定义路径有冲突时先核对原文。多个文件逐个保存，意外中断后核对现场再重试。程序不修改 Git 忽略规则、不提交、不上传。移除工作树前，按项目要求保留需要共享或备份的资料。
 
 ### 复用 Comet 官方知识检索
 
 已有本地 Comet 配置且允许调整知识范围时，可一次性执行 `agent-workflow index connect-comet`。它仅向 `knowledge.provider: local` 项目的 `knowledge.local.include` 添加普通历史与笔记的 Markdown 匹配项，保留其他配置语义，YAML 排版可能调整。安装、升级和卸载不代替用户做此决定。取消时只移除新增项。
 
-`agent-workflow search --comet 关键词` 显式调用随包的官方本地全文检索，可能刷新索引，只显示前三条来源和摘要。遇到超时、无结果或不完整诊断时直接核对项目文件。官方原始结果可通过 `agent-workflow knowledge` 的子命令获取。
+`agent-workflow search --comet 关键词` 显式调用随包的官方本地全文检索。回顾旧决策可用 `agent-workflow search --comet "历史 登录"`。深查可能刷新索引，只显示前三条来源和摘要。遇到超时、无结果或不完整诊断时直接核对项目文件。官方原始结果可通过 `agent-workflow knowledge` 的子命令获取。
 
 ### 命名与兼容
 

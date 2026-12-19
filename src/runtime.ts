@@ -47,10 +47,14 @@ export function stopTree(pid: number) {
 }
 
 // Include pre-existing untracked files, staged blobs and the worktree's actual bytes.
-export function snapshot(r: Repo, omit: string[] = []) {
+export function snapshot(r: Repo, omit: string[] = [], include?: string[]) {
   const digest = createHash('sha256')
   // Ignore our changing job records only for this comparison. Keep the user's Git rules intact.
-  const paths = ['--', '.', ...[runtimeDir, ...omit].map((p) => ':(top,exclude,literal)' + p)]
+  const paths = [
+    '--',
+    ...(include ? include.map((p) => ':(top,literal)' + p) : ['.']),
+    ...[runtimeDir, ...omit].map((p) => ':(top,exclude,literal)' + p),
+  ]
   const raw = git(r.root, 'diff', '--cached', '--raw', '--no-abbrev', '-z', ...paths)
   digest.update(raw).update('\0')
   const names = git(
@@ -80,6 +84,35 @@ export function snapshot(r: Repo, omit: string[] = []) {
     }
   }
   return digest.digest('hex')
+}
+// Write ownership is not a dependency graph. Never reuse evidence after changes to
+// shared inputs, even when a later delivery declares those files as its own.
+export function deliverySnapshot(r: Repo, owns: string[]) {
+  return snapshot(
+    r,
+    [],
+    [
+      ...owns,
+      '.agent-workflow/config.yaml',
+      '.agent-workflow/config.json',
+      'AGENTS.md',
+      'CLAUDE.md',
+      '.comet/config.yaml',
+      'package.json',
+      'package-lock.json',
+      'pnpm-lock.yaml',
+      'yarn.lock',
+      'tsconfig.json',
+      'go.mod',
+      'go.sum',
+      'Cargo.toml',
+      'Cargo.lock',
+      'pyproject.toml',
+      'uv.lock',
+      '.gitattributes',
+      '.gitignore',
+    ],
+  )
 }
 export function classify(stderr: string) {
   const line =

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { type Config, type Stage, stages } from './schema.js'
-import { type Repo, git, text, save, meta } from './workspace.js'
+import { type Repo, git, text, save, meta, records } from './workspace.js'
 import { hasConfig } from './yaml-config.js'
 
 export function gitHooks(r: Repo, remove: boolean) {
@@ -42,7 +42,10 @@ export function check(r: Repo, c: Config, stage: Stage, input = '') {
       '-z',
     ).split('\0')
     for (const f of names.filter(
-      (n) => n === 'AGENTS.md' || n === meta + '/WORKFLOW.md' || /^docs\/ai-notes\/.+\.md$/.test(n),
+      (n) =>
+        n === 'AGENTS.md' ||
+        n === meta + '/WORKFLOW.md' ||
+        ([records.notes, records.legacyNotes].some((dir) => n.startsWith(dir + '/')) && n.endsWith('.md')),
     )) {
       const content = git(r.root, 'show', ':' + f)
       if (Buffer.byteLength(content) > c.documents.noteBudgetKiB * 1024) throw Error(f + ' 超出文档容量')

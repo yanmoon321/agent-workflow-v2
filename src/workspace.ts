@@ -9,6 +9,18 @@ export const cli = fileURLToPath(new URL('./cli.js', import.meta.url))
 export const templates = fileURLToPath(new URL('../templates/', import.meta.url))
 export const meta = '.agent-workflow'
 export const runtimeDir = meta + '/runtime'
+// Shared reviewable documents, machine data, and local runtime have different lifetimes.
+const workflow = 'workflow'
+export const records = {
+  root: workflow,
+  history: workflow + '/history',
+  notes: workflow + '/notes',
+  catalog: meta + '/modules.json',
+  retired: meta + '/archive/modules',
+  legacyIndex: 'docs/AI-NOTES.md',
+  legacyLog: 'docs/worklog',
+  legacyNotes: 'docs/ai-notes',
+} as const
 export function git(dir: string, ...args: string[]) {
   const result = execFileSync('git', ['-C', dir, ...args], {
     windowsHide: true,

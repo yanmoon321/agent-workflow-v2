@@ -34,7 +34,7 @@ function read(r: Repo, key: string): Ledger {
   return state
 }
 export function coordinationPath(name: string) {
-  return /^(?:\.agent-workflow\/(?:(?:tasks|roles)\/.+\.md|config\.yaml|runtime\/local\.yaml)|AGENTS\.md|CLAUDE\.md|(?:docs?\/)?(?:HANDOFF|BACKLOG)\.md|(?:.+\/)?handoff\/[^/]+\.md|(?:.+\/)?changes\/.+\.(?:md|yaml))$/i.test(
+  return /^(?:\.agent-workflow\/(?:(?:tasks|roles)\/.+\.md|config\.yaml|runtime\/local\.yaml)|AGENTS\.md|CLAUDE\.md|(?:(?:docs?|workflow)\/)?(?:HANDOFF|BACKLOG)\.md|(?:.+\/)?handoff\/[^/]+\.md|(?:.+\/)?changes\/.+\.(?:md|yaml))$/i.test(
     name,
   )
 }

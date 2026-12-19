@@ -73,9 +73,9 @@ test('任务书引用、模块变更、待办和复盘', async (t) => {
   save(f('task.md'), 'different')
   assert.match(call(['notes', '--changed']).stdout, /module check/)
   backlog(r, ['add', 'later'])
-  const id = text(f('docs/BACKLOG.md')).match(/\[ \] (\w+) later/)[1]
+  const id = text(f('workflow/BACKLOG.md')).match(/\[ \] (\w+) later/)[1]
   backlog(r, ['close', id])
-  assert.match(text(f('docs/BACKLOG.md')), /\[x\]/)
+  assert.match(text(f('workflow/BACKLOG.md')), /\[x\]/)
   assert.match(call(['no-prose']).stdout, /精简规则/)
 })
 test('文档目标、确认的参数绑定和压缩后交接', async (t) => {

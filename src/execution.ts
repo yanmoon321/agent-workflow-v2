@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { workerId } from './actor.js'
 import { cancelFile, put, readJob, record, report, type Job, type Attempt } from './jobs.js'
 import { executable, builtin } from './providers.js'
-import { stamp, stopTree, classify, snapshot } from './runtime.js'
+import { stamp, stopTree, classify, snapshot, deliverySnapshot } from './runtime.js'
 import { baseline } from './policy.js'
 import { startAttempt } from './attempt.js'
 import { attemptLog, checkMessage, monitor, inspectJob } from './monitor.js'
@@ -188,6 +188,10 @@ export async function worker(r: Repo, id: string, launcher: Launcher = executabl
         verifyReferences(r, j)
         if (outside && outside !== snapshot(r, j.owns))
           throw Error('负责路径以外出现修改，保留现场，主会话须核对差异')
+        if (!j.readOnly && j.owns?.length) {
+          j.initialSnapshot = initial
+          j.delivery = deliverySnapshot(r, j.owns)
+        }
         j.snapshot = snapshot(r)
         if (j.readOnly && j.snapshot !== initial) throw Error('只读期间工作区出现修改，请人工核对')
         j.revision = j.baseline

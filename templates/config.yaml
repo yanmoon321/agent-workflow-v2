@@ -48,7 +48,7 @@ providers: {}
 
 documents:
   handoff: auto           # 自动按时间分档，指定 .md 文件时使用固定位置
-  # handoffDir: docs/handoff
+  # handoffDir: workflow/handoff
   guide: docs/GUIDE.md
   noteBudgetKiB: 20
 

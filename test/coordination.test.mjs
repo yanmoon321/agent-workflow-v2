@@ -83,7 +83,7 @@ test('首次写入需要判断，多处小改可连续完成，新请求不能�
   assert.deepEqual(event(other), {})
   assert.deepEqual(event(other), {})
   assert.equal(event(large).decision, 'deny')
-  assert.equal(event({...small,turnId:'new-turn-same-text'}).decision,'deny')
+  assert.equal(event({ ...small, turnId: 'new-turn-same-text' }).decision, 'deny')
   assert.equal(event({ ...small, conversationId: 'other' }).decision, 'deny')
   assert.equal(JSON.parse(aw('status', '--active', '--json')).total, 0)
   const data = text(path.join(r.state, 'assessments', id + '.json'))
@@ -293,23 +293,23 @@ test('实际任务书识别行内验收项、修改清单、引用，默认提�
   const plain = '## 范围\n' + Array.from({ length: 10 }, (_, i) => '- src/a' + i + '.ts').join('\n')
   for (const source of [big, scope, plain, scope + '\n拆分：<方案>', '引用：brief.md']) {
     save(f('task.md'), source)
-    for(const args of [dry,['check-task','task.md']]) {
-      const result=call(args)
-      assert.equal(result.status,0,result.stderr)
-      assert.match(result.stderr,/复核分工/)
-      if (args===dry) assert.ok(JSON.parse(result.stdout).command)
+    for (const args of [dry, ['check-task', 'task.md']]) {
+      const result = call(args)
+      assert.equal(result.status, 0, result.stderr)
+      assert.match(result.stderr, /复核分工/)
+      if (args === dry) assert.ok(JSON.parse(result.stdout).command)
     }
   }
-  const policy=()=>JSON.parse(aw('config','show','--json')).taskSizePolicy
-  assert.deepEqual(policy(),{maxCriteria:'advisory', maxFiles:'advisory'})
-  aw('config','set','guards.maxCriteria','8')
-  assert.match(call(dry).stderr,/显式阈值/)
-  assert.notEqual(call(['check-task','task.md']).status,0)
+  const policy = () => JSON.parse(aw('config', 'show', '--json')).taskSizePolicy
+  assert.deepEqual(policy(), { maxCriteria: 'advisory', maxFiles: 'advisory' })
+  aw('config', 'set', 'guards.maxCriteria', '8')
+  assert.match(call(dry).stderr, /显式阈值/)
+  assert.notEqual(call(['check-task', 'task.md']).status, 0)
   aw('run', 'review', 'task.md', '--dry-run')
-  save(f('task.md'),plain)
+  save(f('task.md'), plain)
   aw(...dry)
-  aw('config','set','guards.maxFiles','10')
-  assert.notEqual(call(dry).status,0)
+  aw('config', 'set', 'guards.maxFiles', '10')
+  assert.notEqual(call(dry).status, 0)
   save(f('task.md'), big + '\n拆分：只做底座，页面组独立交付')
   aw(...dry)
   save(f('task.md'), scope + '\n不可拆分：共享声明和定义需要同步改名')
@@ -318,7 +318,7 @@ test('实际任务书识别行内验收项、修改清单、引用，默认提�
   save(f('task.md'), big)
   aw(...dry)
   aw('config', 'set', 'guards.maxFiles', 'null')
-  assert.deepEqual(policy(),{maxCriteria:'required', maxFiles:'off'})
+  assert.deepEqual(policy(), { maxCriteria: 'required', maxFiles: 'off' })
   save(f('task.md'), plain)
   aw(...dry)
 })
@@ -465,4 +465,35 @@ test('外部写入与原生写入共用待复验范围保护，允许只读核�
   assert.match(p.stderr, /待复验/)
   aw('run', 'review', 'task.md', '--wait')
   assert.equal(JSON.parse(aw('status', '--json')).total, 2)
+})
+
+function independent(t, second = 'b.txt') {
+  const { f, exe, aw, call } = fixture(t)
+  save(f('left.md'), 'A1: left\n负责路径：a.txt')
+  save(f('right.md'), 'A1: right\n负责路径：' + second)
+  save(
+    exe,
+    "const fs=require('fs');const s=fs.readFileSync(0,'utf8');const p=s.match(/负责路径：([^\\r\\n]+)/)[1].trim();fs.writeFileSync(p,'result');console.log('ok')",
+  )
+  const run = (name) => aw('run', 'build', name, '--wait').match(/[0-9a-f-]{36}/)[0]
+  const a = run('left.md'),
+    b = run('right.md')
+  aw('done', b, 'A1: checked second')
+  return { f, call, aw, a }
+}
+test('同树独立交付可倒序复验，未知改动和本人范围变化仍阻止关闭', (t) => {
+  const { f, call, aw, a } = independent(t)
+  const done = ['done', a, 'A1: checked a']
+  save(f('new.txt'), 'unknown')
+  assert.match(call(done).stderr, /现场/)
+  fs.unlinkSync(f('new.txt'))
+  save(f('a.txt'), 'changed')
+  assert.match(call(done).stderr, /现场/)
+  save(f('a.txt'), 'result')
+  aw(...done)
+  assert.match(aw('history'), /0 条/)
+})
+test('即使任务路径互斥，共享依赖变化也不能沿用旧复验依据', (t) => {
+  const { a, call } = independent(t, 'package-lock.json')
+  assert.match(call(['done', a, 'A1: checked a']).stderr, /现场/)
 })
