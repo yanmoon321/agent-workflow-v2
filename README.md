@@ -129,4 +129,6 @@ agent-workflow status --pending --host codex --json
 
 ## 许可
 
-agent-workflow 采用 [MIT 许可证](LICENSE)。随包提供的 [Comet](https://github.com/rpamis/comet) 由 rpamis 发布，保留原作者的版权和 [MIT 许可声明](THIRD_PARTY.md#comet)。
+agent-workflow 采用 [MIT 许可证](LICENSE)。
+
+随包提供的 [Comet](https://github.com/rpamis/comet) 同样采用 [MIT 许可证](https://github.com/rpamis/comet/blob/master/LICENSE)，Copyright (c) 2026 rpamis。安装包保留了 Comet 和其他第三方组件的原始许可声明。
