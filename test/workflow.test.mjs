@@ -7,12 +7,10 @@ import { spawn, spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { cli, repo, git, hash, json, text, save, parse } from '../dist/workspace.js'
-import { config } from '../dist/config.js'
+import { cli, repo, git, hash, json, text, save, parse, templates } from '../dist/workspace.js'
+import { config, validateConfig } from '../dist/config.js'
 import { run } from '../dist/dispatch.js'
 import { worker } from '../dist/execution.js'
-import { validateConfig } from '../dist/config.js'
-import { templates } from '../dist/workspace.js'
 import { hostHook } from '../dist/session.js'
 import { hook } from '../dist/document-session.js'
 import { validate, notes } from '../dist/docs.js'
@@ -157,7 +155,9 @@ test('默认主备、手动点名、路径检查、并发互斥与只读模式',
     f('.agent-workflow/runtime/runs/' + id + '.json'),
     json({ id, root: r.root, pid: process.pid, status: 'running', provider: 'codex' }),
   )
-  assert.throws(() => run(r, config(r.root), 'build', 'task.md', []), /已有外部任务/)
+  // Keep this admission check independent of any platform on the tester's PATH.
+  save(path.join(r.state, 'executor.json'), json({ executable: process.execPath, args: ['--version'] }))
+  assert.throws(() => run(r, config(r.root), 'build', 'task.md', ['--platform', 'generic']), /已有外部任务/)
 })
 test('离线模拟额度切换、容量重试、失败停止和报告复查', async (t) => {
   const { r, f, command, write } = setup(t)

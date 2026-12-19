@@ -234,6 +234,7 @@ function applyInstall(
       plan.codex ? '可在 /hooks 中查看 Codex 钩子。' : '可通过 AGENTS.md 与命令行使用。',
     )
   }
+  return undefined
 }
 export function ensureHost(r: Repo, host: Host) {
   if (workerId()) throw Error('执行者不管理项目接入')

@@ -100,6 +100,7 @@ function dedicated(h: Host) {
   if (h === 'opencode') return text(path.join(templates, 'opencode.js'))
   if (h === 'kiro') return json({ version: 'v1', hooks: pair(h) })
   if (h === 'copilot') return json({ version: 1, hooks: pair(h) })
+  return undefined
 }
 const receipt = (r: Repo, h: Host) => path.join(r.state, 'hosts', hash(r.root) + '-' + h + '.json')
 export function observed(r: Repo, h: Host) {

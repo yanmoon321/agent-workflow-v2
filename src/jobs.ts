@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { z } from 'zod'
 import { json, parse, save, type Repo } from './workspace.js'
-import { platformId } from './yaml-config.js'
+import { platformId } from './providers.js'
 import { live, snapshot } from './runtime.js'
 
 const strings = z.array(z.string())

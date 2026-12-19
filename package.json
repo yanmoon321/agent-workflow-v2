@@ -24,7 +24,7 @@
   "scripts": {
     "build": "tsc",
     "prepare": "npm run build",
-    "test": "npm run build && node --test test/*.test.mjs"
+    "test": "npm run build && node --test --test-concurrency=5 test/*.test.mjs"
   },
   "devDependencies": {
     "@types/node": "22.20.8",

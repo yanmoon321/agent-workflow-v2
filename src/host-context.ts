@@ -1,3 +1,5 @@
+import { platformId } from './providers.js'
+
 // Host = the application driving this session. Never infer it from the list of workers.
 export const files = {
   codex: '.codex/hooks.json',
@@ -16,7 +18,7 @@ export function hostArg(args: string[], detect = true): Host | undefined {
   const i = args.indexOf('--host')
   const raw = i < 0 ? (detect ? process.env.AGENT_WORKFLOW_HOST : undefined) : args.splice(i, 2)[1]
   if (i >= 0 || raw) {
-    const id = raw === 'gpt' ? 'codex' : raw === 'antigravity' ? 'agy' : raw
+    const id = raw === 'antigravity' ? 'agy' : platformId(raw ?? '')
     if (!id || !Object.hasOwn(files, id)) throw Error('支持的主会话 ' + hosts.join(', '))
     return id as Host
   }

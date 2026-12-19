@@ -3,12 +3,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { parseDocument, isMap, isScalar, stringify } from 'yaml'
 import { file, meta, save, templates, text, type Repo } from './workspace.js'
-import { firstDetected } from './providers.js'
+import { firstDetected, platformId } from './providers.js'
 
 type Dict = Record<string, any>
 const mapping = (value: unknown): value is Dict =>
   !!value && typeof value === 'object' && !Array.isArray(value)
-export const platformId = (id: string) => (id === 'gpt' ? 'codex' : id)
 export function settingKey(key: string) {
   return key
     .replace(/^(defaults|roles\.[^.]+)\.(?:primary|executor)$/, '$1.platform')
@@ -243,7 +242,8 @@ export function normalizeProject(r: Repo, input: Dict, legacy = false) {
       if (!Object.hasOwn(entry, 'platform') && Object.hasOwn(entry, key)) entry.platform = entry[key]
       delete entry[key]
     }
-    for (const key of ['platform', 'fallback']) if (entry[key] === 'gpt') entry[key] = 'codex'
+    for (const key of ['platform', 'fallback'])
+      if (typeof entry[key] === 'string') entry[key] = platformId(entry[key])
   }
   for (const [id, options] of Object.entries<Dict>(c.providers)) {
     for (const key of ['model', 'effort']) {
@@ -283,7 +283,7 @@ export function readLocal(r: Repo): Dict {
       if (yaml && mapping(v) && !/^roles\.[^.]+\.(model|effort)$/.test(key)) flatten(v, key + '.')
       else if (mapping(v))
         flat[key] = { platform: platformId(v.platform ?? v.executor ?? v.provider), value: v.value }
-      else flat[key] = /\.(platform|fallback)$/.test(key) && v === 'gpt' ? 'codex' : v
+      else flat[key] = /\.(platform|fallback)$/.test(key) && typeof v === 'string' ? platformId(v) : v
     }
   }
   flatten(obj)

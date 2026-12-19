@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 export type Provider = string
+export const platformId = (id: string) => (id === 'gpt' ? 'codex' : id)
 
 // Only local registrations can supply a command. Shared settings select an ID.
 const argv = z.array(z.string())
@@ -223,6 +224,7 @@ function shim(file: string) {
     if (/\.exe$/i.test(entry)) return [entry]
     if (/\.[cm]?js$/i.test(entry) || !path.extname(entry)) return [process.execPath, entry]
   }
+  return undefined
 }
 export function executable(p: Provider, state = ''): string[] {
   const cli = builtin(p)

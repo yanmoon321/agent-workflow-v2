@@ -20,7 +20,9 @@ function guideLanguage() {
     const root = git(process.cwd(), 'rev-parse', '--show-toplevel')
     const file = path.join(root, '.comet', 'config.yaml')
     if (fs.existsSync(file)) return yaml(text(file))?.native?.language ?? 'en'
-  } catch { /* The bundled guides also work outside a project. */ }
+  } catch {
+    /* The bundled guides also work outside a project. */
+  }
   return 'en'
 }
 export function references(language = guideLanguage()) {
@@ -40,7 +42,8 @@ export function guide(args: string[]) {
   const [topic] = args,
     language = guideLanguage(),
     docs = references(language)
-  if (!topic || topic === '--json') return console.log(json({ version: cometVersion, language, topics: docs }))
+  if (!topic || topic === '--json')
+    return console.log(json({ version: cometVersion, language, topics: docs }))
   if (!Object.hasOwn(docs, topic)) throw Error('可用的官方指引 ' + Object.keys(docs).join(', '))
   process.stdout.write(fs.readFileSync(docs[topic]))
 }

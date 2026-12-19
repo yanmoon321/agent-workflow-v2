@@ -159,4 +159,5 @@ export function coordinate(r: Repo, intent: WriteIntent) {
   entry.touched = [...new Set([...entry.touched, ...ids])]
   entry.writes++
   save(dst(r, key), json(state))
+  return undefined
 }

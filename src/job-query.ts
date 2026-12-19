@@ -8,7 +8,7 @@ import { checkMessage, lastActivity } from './monitor.js'
 export function status(r: Repo, c?: Config) {
   const { history, invalidRecords } = scanJobs(r)
   history.sort(byStart)
-  if (invalidRecords.length) console.warn("任务记录损坏", ...invalidRecords)
+  if (invalidRecords.length) console.warn('任务记录损坏', ...invalidRecords)
   const all = history.filter(pending)
   console.log(
     '工作树',
@@ -69,14 +69,7 @@ export function overview(r: Repo, asJson: boolean, args: string[] = [], extra: R
   if (onlyActive) all = all.filter(pending)
   if (n) all = all.slice(-n).reverse()
   if (!asJson && (onlyActive || n)) {
-    for (const j of all)
-      console.log(
-        j.id,
-        j.role,
-        displayedStatus(j),
-        j.root,
-        report(r, j.id),
-      )
+    for (const j of all) console.log(j.id, j.role, displayedStatus(j), j.root, report(r, j.id))
     if (!all.length) console.log('没有匹配的任务')
   }
   if (asJson)

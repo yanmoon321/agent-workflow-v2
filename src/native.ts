@@ -70,4 +70,5 @@ export function launchError(r: Repo, c: Config, host: Host, event: any): string 
   } catch (err) {
     return (err as Error).message
   }
+  return undefined
 }
