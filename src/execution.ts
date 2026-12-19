@@ -175,7 +175,7 @@ export async function worker(r: Repo, id: string, launcher: Launcher = executabl
     })
     if (j.parent) {
       const parent: Job = readJob(record(r, j.parent))
-      if (!canReview(r, c, parent, j.role) || parent.snapshot !== initial) throw Error('复查对象已改变')
+      if (!canReview(r, parent) || parent.snapshot !== initial) throw Error('复查对象已改变')
     }
     while (true) {
       if (baseline(r, j.task) !== j.baseline) throw Error('任务书、分支或基线已变化，请复核')

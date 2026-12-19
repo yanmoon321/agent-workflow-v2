@@ -3,9 +3,8 @@ import type { Job } from './jobs.js'
 
 type Preferences = Config['preferences']
 
-// Match only receipts for this delivery. A withdrawn review can be replaced
-// without rerunning the implementation or altering its original evidence.
-export function missingReviews(j: Job, p: Preferences, history: Job[]) {
+// A withdrawn review can be replaced until the coordinator completes the delivery.
+export function verifyReviews(j: Job, p: Preferences, history: Job[]) {
   const checks = history.filter(
     (x) =>
       x.parent === j.id &&
@@ -16,14 +15,12 @@ export function missingReviews(j: Job, p: Preferences, history: Job[]) {
   )
   const cross = !j.readOnly && p.crossReview.includes(j.role)
   const final = !j.readOnly && p.independentReview.includes(j.role)
-  const missing = new Map<string, string>()
   if (
     (j.requireReview || cross) &&
     !checks.some((x) => x.role === 'review' && (!cross || x.provider !== j.provider))
   )
-    missing.set('review', cross ? '请先关联其他平台的 review 并复查通过' : '请先完成关联的 review 复查')
-  if (final && !checks.some((x) => x.role === 'final')) missing.set('final', '请先关联独立 final 并复查通过')
-  return missing
+    throw Error(cross ? '请先关联其他平台的 review 并复查通过' : '请先完成关联的 review 复查')
+  if (final && !checks.some((x) => x.role === 'final')) throw Error('请先关联独立 final 并复查通过')
 }
 
 export function verifyProof(j: Job, p: Preferences, proof: string) {

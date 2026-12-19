@@ -132,7 +132,7 @@ test('旧起点被拒绝，交付检查能发现已被移除的文件', async (t
   assert.throws(() => worktree(r, 'feature', f('checkout'), 'behind', true), /落后/)
   assert.throws(() => check(r, c, 'pre-push'), /禁止路径/)
 })
-test('高风险任务需要关联审查、原始编号证据和独立验收', async (t) => {
+test('高风险任务需要关联审查、原始编号证据和独立终检', async (t) => {
   const { r, c, f } = await fixture(t, {
     strictEvidence: true,
     crossReview: ['key'],
@@ -168,14 +168,14 @@ test('高风险任务需要关联审查、原始编号证据和独立验收', as
   assert.throws(() => complete(key), /final/)
   complete(make('final', 'codex', key))
   complete(key)
-  assert.throws(() => transition(r, c, 'accept', key, []), /用户确认/)
-  transition(r, c, 'reject', audit, ['review withdrawn'])
-  assert.throws(() => transition(r, c, 'accept', key, ['--confirm']), /已失效/)
-  assert.doesNotThrow(() => run(r, c, 'review', task, ['--for', key, '--platform', 'agy', '--dry-run']))
-  complete(make('review', 'agy', key))
+  assert.equal(parse(record(r, key)).status, 'done')
   assert.throws(() => run(r, c, 'review', task, ['--for', key, '--platform', 'agy', '--dry-run']), /待复查/)
-  transition(r, c, 'accept', key, ['--confirm'])
-  assert.equal(parse(record(r, key)).status, 'accepted')
+  for (const op of ['reject', 'close']) assert.throws(() => transition(r,c,op,audit,['withdraw']), /不能单独撤回/)
+  const historical = {...parse(record(r,key)), status:'accepted'}
+  save(record(r,key),json(historical))
+  const {readJob,pending} = await import('../dist/jobs.js')
+  assert.equal(pending(readJob(record(r,key))),false)
+  assert.throws(() => transition(r,c,'reject',audit,['withdraw']), /不能单独撤回/)
   const next = make('build', 'codex')
   transition(r, c, 'reject', next, ['needs work'])
   const info = () => parse(path.join(r.state, 'runs', next + '.json'))

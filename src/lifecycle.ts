@@ -3,7 +3,7 @@ import { handoffReminder } from './handoff.js'
 import { workerId } from './actor.js'
 import { active, cancelFile, jobs, put, readJob, record, report, workerLost, type Job } from './jobs.js'
 import { live } from './runtime.js'
-import { missingReviews, verifyProof } from './verification.js'
+import { verifyReviews, verifyProof } from './verification.js'
 import { json, locked, save, text, type Repo } from './workspace.js'
 import type { Config } from './schema.js'
 import { assertCurrent, canReview } from './admission.js'
@@ -37,6 +37,11 @@ export function transition(r: Repo, c: Config, action: string, id: string, args:
       return
     }
     if (active(j)) throw Error('任务仍在运行')
+    if (j.parent && j.status === 'done' && (action === 'reject' || action === 'close')) {
+      const parent = readJob(record(r, j.parent))
+      if (['done', 'accepted'].includes(parent.status))
+        throw Error('实现任务已完成，不能单独撤回关联审查。需要返工时请退回实现任务 ' + parent.id)
+    }
     if (action === 'close') {
       if (
         !['running', 'failed', 'cancelled', 'rejected', 'review', 'done'].includes(j.status) ||
@@ -58,28 +63,21 @@ export function transition(r: Repo, c: Config, action: string, id: string, args:
       assertCurrent(r, j)
       if (j.parent) {
         const parent: Job = readJob(record(r, j.parent))
-        if (!canReview(r, c, parent, j.role) || parent.snapshot !== j.snapshot)
+        if (!canReview(r, parent) || parent.snapshot !== j.snapshot)
           throw Error('关联的实现任务已经变化')
         assertCurrent(r, parent)
       }
       const proof = args.join(' ').trim()
       verifyProof(j, p, proof)
-      const missing = missingReviews(j, p, jobs(r))
-      for (const reason of missing.values()) throw Error(reason)
+      verifyReviews(j, p, jobs(r))
       j.status = 'done'
       j.evidence = proof
-    } else if (action === 'accept') {
-      if (j.status !== 'done' || j.parent || j.readOnly || args.join(' ') !== '--confirm')
-        throw Error('需要主会话复查通过并得到用户确认，再使用 --confirm')
-      assertCurrent(r, j)
-      if (missingReviews(j, p, jobs(r)).size) throw Error('关联的必需审查已失效，需要重新复查')
-      j.status = 'accepted'
-      if (p.handoffReminder) {
-        save(handoffReminder(r), String(Date.now()))
-        console.log('请核对运行中任务，整理交接和新会话提示词。')
-      }
     } else throw Error('未知状态操作')
     put(r, j)
+    if (j.status === 'done' && !j.readOnly && !j.parent && p.handoffReminder) {
+      save(handoffReminder(r), String(Date.now()))
+      console.warn('请核对运行中任务，整理交接和新会话提示词。')
+    }
     if (asJson) console.log(json({ id, status: j.status, evidence: j.evidence || null }))
     else console.log(id, j.status, '不会自动归档、合并或推送')
   })

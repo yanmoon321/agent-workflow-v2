@@ -69,7 +69,6 @@ test('独立后台进程在另一个 CLI 调用中取回结果（隔离的模拟
   assert.notEqual(build, redo)
   run('wait', redo)
   run('done', redo)
-  run('accept', redo, '--confirm')
   assert.doesNotMatch(run('status'), new RegExp(redo))
   save(entry, 'setTimeout(()=>{}, 60000)')
   const slow = run('run', 'build', 'task 中文.md')

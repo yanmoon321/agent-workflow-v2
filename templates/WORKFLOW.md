@@ -74,7 +74,7 @@ agent-workflow run build .agent-workflow/tasks/list.md ../export/.agent-workflow
 2. 仅外部 CLI 任务使用以下命令。单项任务用 `--wait` 等待结果。多项独立只读任务使用同一角色时，把任务书路径放进同一条命令，例如 `agent-workflow run research .agent-workflow/tasks/a.md .agent-workflow/tasks/b.md --host <当前平台> --wait`。程序按平台并发上限分别派发，每份任务都有独立编号和报告，逐项复核和收尾。不同角色可同时调用多个带 `--wait` 的命令。宿主能保留后台进程时，也可先不带 `--wait` 逐项派发，取得所有编号后再用 `agent-workflow wait 编号` 收取报告。
 3. 对照任务书检查实际改动和证据，必要时复跑检查。报告中的结论要有实际结果支持。证据不足时指出缺口，补验或退回。主会话依据核验结果和当前流程决定下一步。
 
-外部任务在对应工作树复验通过后、向用户汇报前执行 `agent-workflow done 编号` 记录复查。需要证据时在编号后附上对应验收项的实际结果。待补验时保留复查状态并说明原因。决定终止任务时用 `agent-workflow close 编号 "原因"` 结束派发记录。仅在项目使用本地验收记录且用户已明确验收时使用 `accept 编号 --confirm`。这些操作不改变 Comet 状态，也不额外要求用户确认。
+外部任务在对应工作树复验通过后、向用户汇报前执行 `agent-workflow done 编号` 记录复查。需要证据时在编号后附上对应验收项的实际结果。待补验时保留复查状态并说明原因。决定终止任务时用 `agent-workflow close 编号 "原因"` 结束派发记录。done 即结束派发，用户验收由 Comet 管理。派发命令不改变 Comet 状态。已完成任务要返工，先退回实现任务，不能单独撤销其审查。
 
 接手外部派发时运行 `agent-workflow status --active --json`，核对工作树、改动和报告。查近期记录用 `agent-workflow status --recent 10 --json`。Comet 的接续以官方指引为准。
 

@@ -51,5 +51,5 @@ Hook 能检查接入平台报告的写入、补丁及部分可识别的 Shell �
 
 - `installed` 表示已发现配置。`lastSessionStart` 仅在当前工作树、当前配置内容收到启动事件后显示，时间记录存放在主工作树的 `.agent-workflow/runtime/hosts/`。该时间可以来自测试回放，不能单独证明模型遵循了规则。
 - `missing` 给出待执行的接入命令。`unknown` 表示缺少唯一平台标记。AI 按自己所在的宿主提供 --host 即可。
-- `disabled` 或 `customized` 保留已禁用或用户修改的内容。`deferred` 表示本次已经返回协作指引，写入配置会影响进行中或待验收的工作树快照，先核验并收尾，再由主会话重试。
+- `disabled` 或 `customized` 保留已禁用或用户修改的内容。`deferred` 表示本次已经返回协作指引，写入配置会影响进行中或待复查的工作树快照，先核验并收尾，再由主会话重试。
 - `uninstall` 只撤回仍匹配的托管项。用户已有的其他项目指令、Hook、Comet 文件和派发报告继续保留。

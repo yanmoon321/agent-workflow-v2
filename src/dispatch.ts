@@ -49,7 +49,7 @@ function planJob(
     else if (flag === '--for') {
       if (!['review', 'final'].includes(role)) throw Error('--for 仅供 review 或 final 使用')
       parent = readJob(record(r, args.shift() || ''))
-      if (!canReview(r, c, parent, role) || parent.task !== task)
+      if (!canReview(r, parent) || parent.task !== task)
         throw Error('需要本 worktree 待复查的实现任务和同一份原始任务书')
     } else if (flag === '--platform' || flag === '--provider') {
       const p = platformId(args.shift() ?? '')
@@ -224,7 +224,7 @@ async function runGroup(entries: Plan[]): Promise<void> {
 function launch({ tree: r, settings: c, job, previous }: Plan, waitForReport: boolean) {
   const { id } = job
   locked(r.state, () => {
-    if (job.parent && !canReview(r, c, readJob(record(r, job.parent)), job.role))
+    if (job.parent && !canReview(r, readJob(record(r, job.parent))))
       throw Error('复查对象状态已变化')
     if (previous && readJob(record(r, previous.id)).status !== previous.status)
       throw Error('原任务状态已变化')

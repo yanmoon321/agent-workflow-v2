@@ -74,14 +74,14 @@ test('新会话可直接读取提示词，文档未填写或缺少提示词时�
   assert.ok(validate(r, 'handoff', target).includes('新会话提示词'))
 })
 
-test('带有有效待验收快照时交接命令明确提示，保留用户指定的输出契约', async (t) => {
+test('带有有效待复查快照时交接命令明确提示，保留用户指定的输出契约', async (t) => {
   const { snapshot } = await import('../dist/runtime.js')
   const { put } = await import('../dist/jobs.js')
   const { r } = fixture(t)
   const id = '12345678-1234-1234-1234-123456789abc'
   put(r, {
     id,
-    status: 'done',
+    status: 'review',
     role: 'build',
     root: r.root,
     snapshot: snapshot(r),

@@ -50,7 +50,7 @@ npm install --global --offline --ignore-scripts ./agent-workflow-2.4.3.tgz
 
 ## 从 2.4.1 或本地 2.4.2 升级
 
-安装新版后，主会话在已有项目运行 `agent-workflow update`。程序保留原 JSON 和旧任务记录，后续读取 `.agent-workflow/config.yaml` 与主工作树的 `.agent-workflow/runtime/local.yaml`。待验收任务先接手再更新，避免重写项目文件导致验收依据变化。现有 Comet 配置、技能和任务继续由官方 CLI 管理。
+安装新版后，主会话在已有项目运行 `agent-workflow update`。程序保留原 JSON 和旧任务记录，后续读取 `.agent-workflow/config.yaml` 与主工作树的 `.agent-workflow/runtime/local.yaml`。待复查任务先接手再更新，避免重写项目文件导致验收依据变化。现有 Comet 配置、技能和任务继续由官方 CLI 管理。
 
 升级会把旧 JSON 的项目级 60 分钟时限和旧 YAML 中未改动的默认时限行迁移为不限时。本机覆盖值继续生效。团队如果特意在旧 JSON 中指定了 60 分钟，升级后告诉主会话保留该时限即可。详见[运行检查和回收](docs/integrations.md#运行检查和回收)。
 
@@ -92,3 +92,5 @@ npm pack
 ```
 
 第三方组件及许可见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+
+外部任务复验通过后用 `done` 完成，交接提醒随可写任务完成触发。旧的 `accepted` 回执仍可读，已有 `done` 无须补操作。请从脚本中移除 `accept ID --confirm`。用户验收由 Comet 管理。

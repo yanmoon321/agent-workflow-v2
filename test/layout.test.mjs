@@ -100,7 +100,7 @@ test('从旧版升级一次性复制偏好和报告，跳过旧授权、锁和�
   assert.equal(text(path.join(old, 'runs', id + '.md')), 'history')
 })
 
-test('升级时先接手旧报告，待验收的工作树快照保持有效，收尾后才替换模板', (t) => {
+test('升级时先接手旧报告，待复查的工作树快照保持有效，收尾后才替换模板', (t) => {
   const { r, f, aw } = fixture(t)
   const name = '.agent-workflow/WORKFLOW.md'
   const manifest = f('.agent-workflow/install.json')

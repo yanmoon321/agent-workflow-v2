@@ -1,6 +1,5 @@
 import { active, jobs, type Job } from './jobs.js'
 import { disjoint, pendingConflict } from './ownership.js'
-import { missingReviews } from './verification.js'
 import { checkReferences, baseline } from './policy.js'
 import { snapshot } from './runtime.js'
 import { file, text, type Repo } from './workspace.js'
@@ -20,12 +19,8 @@ export function slots(r: Repo, c: Config, j: Job) {
   if (running.filter((x) => x.provider === j.provider).length >= (c.providers[j.provider].limit ?? Infinity))
     throw Error(j.provider + ' 并发已满')
 }
-export function canReview(r: Repo, c: Config, parent: Job, role: string) {
-  if (parent.readOnly || parent.binding || parent.root !== r.root) return false
-  return (
-    parent.status === 'review' ||
-    (parent.status === 'done' && missingReviews(parent, c.preferences, jobs(r)).has(role))
-  )
+export function canReview(r: Repo, parent: Job) {
+  return !parent.readOnly && !parent.binding && parent.root === r.root && parent.status === 'review'
 }
 
 export function verifyReferences(r: Repo, j: Job, config?: Config) {

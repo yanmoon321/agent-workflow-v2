@@ -169,9 +169,7 @@ export function displayedStatus(j: Job, state = processState(j)) {
 }
 
 export const byStart = (a: Job, b: Job) => a.start.localeCompare(b.start)
-export const pending = (j: Job) =>
-  !['accepted', 'superseded', 'closed'].includes(j.status) &&
-  (j.status !== 'done' || (!j.readOnly && !j.binding))
+export const pending = (j: Job) => !['done', 'accepted', 'superseded', 'closed'].includes(j.status)
 
 export function outstanding(r: Repo) {
   // Project settings are part of the evidence snapshot. Do not invalidate an outstanding delivery.
@@ -179,11 +177,6 @@ export function outstanding(r: Repo) {
   let digest: string | undefined
   return (
     local.find(active) ??
-    local.find(
-      (j) =>
-        (j.status === 'review' || j.status === 'done') &&
-        j.snapshot &&
-        j.snapshot === (digest ??= snapshot(r)),
-    )
+    local.find((j) => j.status === 'review' && j.snapshot && j.snapshot === (digest ??= snapshot(r)))
   )
 }
