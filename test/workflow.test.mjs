@@ -1,25 +1,31 @@
-import { checkSize } from '../dist/core.js'
+import { tempProject } from './fixture.mjs'
+import { data } from '../dist/yaml-config.js'
+import { parseBrief } from '../dist/brief.js'
+import { checkSize } from '../dist/size.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import os from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { cli, repo, git, hash, json, text, save, config, parse } from '../dist/core.js'
-import { worker, run } from '../dist/dispatch.js'
-import { validateConfig, templates } from '../dist/core.js'
-import { hook, validate, notes } from '../dist/docs.js'
-import { install as originalInstall, check } from '../dist/install.js'
+import { cli, repo, git, hash, json, text, save, parse, templates } from '../dist/workspace.js'
+import { config, validateConfig } from '../dist/config.js'
+import { run } from '../dist/dispatch.js'
+import { worker } from '../dist/execution.js'
+import { hostHook } from '../dist/session.js'
+import { hook } from '../dist/document-session.js'
+import { validate } from '../dist/docs.js'
+import { notes } from '../dist/knowledge.js'
+import { install as originalInstall } from '../dist/install.js'
+import { check } from '../dist/git-workflow.js'
 
 function install(r, action, args) {
-  const c = parse(path.join(templates, 'config.yaml'))
+  const c = data(path.join(templates, 'config.yaml'))
   Object.assign(c.defaults, { platform: 'codex', fallback: 'agy' })
   originalInstall(r, action, [...args, '--full'], validateConfig(r.root, c))
 }
 function setup(t) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workflow 测试 ')))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 }))
+  const root = tempProject(t, 'workflow 测试 ')
   const f = (s) => path.join(root, s),
     write = (s, v) => save(f(s), v)
   git(root, 'init', '-b', 'main')
@@ -100,13 +106,23 @@ test('两个会话的说明文档和交接独立，缺少内容阻止一次，�
   assert.match(JSON.parse(res.stdout).hookSpecificOutput.additionalContext, /docs\/manual.md/)
   assert.equal(command(['validate', 'guide']).status, 0)
 })
-test('默认不限制验收项和上下文', (t) => {
+test('通用内置派发须引用正式任务书，保留不可拆分说明并拒绝只读前缀绕过', (t) => {
   const { r } = setup(t)
   install(r, 'init', [])
   const c = config(r.root)
   const task = Array.from({ length: 8 }, (_, i) => '- A' + (i + 1) + '：验证').join('\n')
-  const pre = (tool_name, tool_input) => hook(r, c, { hook_event_name: 'PreToolUse', tool_name, tool_input })
-  assert.deepEqual(pre('spawn_agent', { message: task }), {})
+  const pre = (tool_name, tool_input) =>
+    hostHook(r, c, 'codex', { hook_event_name: 'PreToolUse', tool_name, tool_input }, true)
+  assert.equal(pre('spawn_agent', { message: task }).hookSpecificOutput.permissionDecision, 'deny')
+  const ref = '.agent-workflow/tasks/dev.md'
+  const message = '任务书：' + ref
+  save(path.join(r.root, ref), task)
+  assert.deepEqual(pre('spawn_agent', { message }), {})
+  c.guards.maxCriteria = 8
+  assert.match(pre('spawn_agent', { message }).hookSpecificOutput.permissionDecisionReason, /复核分工/)
+  save(path.join(r.root, ref), task + '\n不可拆分：同一事务')
+  assert.deepEqual(pre('spawn_agent', { message }), {})
+  assert.equal(pre('spawn_agent', { message: '只读：' + task }).hookSpecificOutput.permissionDecision, 'deny')
 })
 test('模块索引、过期提示、规则文件检查', (t) => {
   const { r, write, commit, command } = setup(t)
@@ -140,10 +156,12 @@ test('默认主备、手动点名、路径检查、并发互斥与只读模式',
   assert.equal(command(['run', 'build', '../other', '--dry-run']).status, 1)
   const id = randomUUID()
   save(
-    f('.agent-workflow/runtime/runs/' + id + '.json'),
+    path.join(r.state, 'runs', id + '.json'),
     json({ id, root: r.root, pid: process.pid, status: 'running', provider: 'codex' }),
   )
-  assert.throws(() => run(r, config(r.root), 'build', 'task.md', []), /已有外部任务/)
+  // Keep this admission check independent of any platform on the tester's PATH.
+  save(path.join(r.state, 'executor.json'), json({ executable: process.execPath, args: ['--version'] }))
+  assert.throws(() => run(r, config(r.root), 'build', 'task.md', ['--platform', 'generic']), /已有外部任务/)
 })
 test('离线模拟额度切换、容量重试、失败停止和报告复查', async (t) => {
   const { r, f, command, write } = setup(t)
@@ -157,7 +175,7 @@ test('离线模拟额度切换、容量重试、失败停止和报告复查', as
     write('task.md', 'test')
     write('other.md', 'initial')
     const id = randomUUID(),
-      jobFile = f('.agent-workflow/runtime/runs/' + id + '.json')
+      jobFile = path.join(r.state, 'runs', id + '.json')
     const baseline = hash(json(['test', git(r.root, 'rev-parse', 'HEAD'), 'main']))
     const job = {
       id,
@@ -195,6 +213,18 @@ test('离线模拟额度切换、容量重试、失败停止和报告复查', as
             : 'require("fs").writeFileSync(process.argv[process.argv.indexOf("-o")+1],"verified")'
       return [process.execPath, '-e', js, '--']
     })
+    const trace = parse(jobFile).attemptHistory
+    assert.deepEqual(
+      trace.map((a) => a.provider),
+      calls,
+    )
+    assert.deepEqual(
+      trace.map((a) => a.outcome),
+      scenario === 'quota' || scenario === 'capacity'
+        ? [scenario, 'ok']
+        : [scenario === 'error' || scenario === 'blocked' ? 'failed' : 'quota'],
+    )
+    assert.ok(trace.every((a) => a.start && a.end))
     if (['error', 'change', 'blocked', 'untracked'].includes(scenario)) {
       assert.equal(parse(jobFile).status, 'failed')
       assert.equal(calls.length, 1)
@@ -231,7 +261,7 @@ test('本地按需启用任务规模和上下文检查，取消后恢复通用�
     const res = command(['config', ...args])
     assert.equal(res.status, 0, res.stderr)
   }
-  const check = (msg) => checkSize(msg, config(r.root))
+  const check = (msg) => checkSize(parseBrief(msg), config(r.root))
   const pre = () =>
     hook(r, config(r.root), {
       hook_event_name: 'PreToolUse',
@@ -241,12 +271,12 @@ test('本地按需启用任务规模和上下文检查，取消后恢复通用�
   const two = 'A1: first\nA2: second'
   assert.deepEqual(pre(), {})
   set('set', 'guards.maxCriteria', '2')
-  assert.throws(() => check(two), /任务过大/)
+  assert.throws(() => check(two), /复核分工/)
   check(two + '\n不可拆分：同一事务')
   set('unset', 'guards.maxCriteria')
   check(two)
   set('set', 'guards.maxFiles', '2')
-  assert.throws(() => check('- `a`\n- `b`'), /任务过大/)
+  assert.throws(() => check('- `a`\n- `b`'), /复核分工/)
   set('set', 'guards.subagentContextTokens', '5000')
   assert.equal(pre().hookSpecificOutput.permissionDecision, 'deny')
   set('unset', 'guards.subagentContextTokens')
@@ -257,7 +287,16 @@ test('按原文更新 2.0 的接手命令，保留用户改写的指引', (t) =>
   write('AGENTS.md', 'custom')
   install(r, 'init', [])
   const before = text(f('AGENTS.md'))
-  const legacy = before.replace('status --active --json。', 'status。').replace(/\n/g, '\r\n')
+  // Freeze actual earlier output independently of the current installation template.
+  const legacy = [
+    'custom',
+    '',
+    '<!-- agent-workflow:start -->',
+    '执行者只处理收到的任务书。主会话先读 .agent-workflow/WORKFLOW.md，按用户要求和角色分工推进。Comet 遵循官方技能。',
+    '没有启动提示时，首次获准开发运行 agent-workflow ensure --host <当前平台> --json。只读接手仅查 agent-workflow status。',
+    '只读直接做，小改先 assess，扩围先复评。大任务按任务书派发。原生结果由宿主收取，仅外部任务复验后用 done。',
+    '<!-- agent-workflow:end -->',
+  ].join('\r\n')
   assert.notEqual(legacy.replace(/\r\n/g, '\n'), before)
   write('AGENTS.md', legacy)
   install(r, 'update', [])
@@ -269,9 +308,22 @@ test('按原文更新 2.0 的接手命令，保留用户改写的指引', (t) =>
   assert.equal(text(f('AGENTS.md')), custom)
 })
 
+test('中文归档写入与替换不留临时文件，目标冲突时保留原目录并清理失败的写入', (t) => {
+  const root = tempProject(t, 'workflow save ')
+  const name = '2026-12-19-编辑器迁移-2b7ad8254bfd.md'
+  const file = path.join(root, name)
+  save(file, 'first')
+  save(file, 'second')
+  assert.equal(text(file), 'second')
+  const dir = path.join(root, 'occupied')
+  fs.mkdirSync(dir)
+  assert.throws(() => save(dir, 'conflict'))
+  assert.ok(fs.statSync(dir).isDirectory())
+  assert.deepEqual(fs.readdirSync(root).sort(), [name, 'occupied'])
+})
+
 test('Windows 读取者短暂占用记录时原子替换仍能完成', { skip: process.platform !== 'win32' }, async (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow lock '))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 4 }))
+  const root = tempProject(t, 'workflow lock ')
   const file = path.join(root, 'job.json')
   save(file, 'prior')
   const reader = spawn(
@@ -300,4 +352,45 @@ test('Windows 读取者短暂占用记录时原子替换仍能完成', { skip: p
     reader.stdin.end()
     await done
   }
+})
+
+test('计划与启动之间的授权变化要求重新派发，不能沿用新授权', async (t) => {
+  const { policyDigest } = await import('../dist/invocation.js')
+  const { baseline } = await import('../dist/policy.js')
+  const { record, put, readJob } = await import('../dist/jobs.js')
+  const { r, write } = setup(t)
+  install(r, 'init', [])
+  write('task.md', 'test')
+  const c = config(r)
+  const job = {
+    id: randomUUID(),
+    role: 'build',
+    task: 'task.md',
+    root: r.root,
+    provider: 'codex',
+    status: 'running',
+    attempts: 0,
+    pid: process.pid,
+    fallback: null,
+    readOnly: false,
+    start: new Date().toISOString(),
+    baseline: baseline(r, 'task.md'),
+  }
+  c.providers.codex.autoApproval = true
+  job.policyDigest = policyDigest(c, job)
+  put(r, job)
+  let invoked = false
+  await worker(
+    r,
+    job.id,
+    () => {
+      invoked = true
+      throw Error('unexpected launch')
+    },
+    true,
+  )
+  const receipt = readJob(record(r, job.id))
+  assert.equal(invoked, false)
+  assert.equal(receipt.attempts, 0)
+  assert.match(receipt.error, /派发策略已变化/)
 })

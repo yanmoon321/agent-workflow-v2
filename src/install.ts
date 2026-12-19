@@ -1,3 +1,5 @@
+import { migrateIndex } from './catalog-migration.js'
+import { workerId } from './actor.js'
 import {
   upgradePlatformKeys,
   hasConfig,
@@ -8,23 +10,20 @@ import {
   readLocal,
   saveLocal,
 } from './yaml-config.js'
-import { jsonSchema } from './schema.js'
-import type { Host } from './hosts.js'
-import { hostArg, hosts, hostStatus, syncHost } from './hosts.js'
-import { snapshot } from './runtime.js'
-import { active, jobs, pending } from './dispatch.js'
-import { rule } from './session.js'
-import { introduce } from './settings.js'
+import { hostArg, hosts, files, type Host } from './host-context.js'
+import { hostStatus, syncHost, manifest, prepareCodex, type Plan } from './hosts.js'
+import { templateNames } from './docs.js'
+import { migrateState, withInstallationLock } from './state-upgrade.js'
+import { outstanding } from './jobs.js'
+import { prepareInstructions } from './managed-instructions.js'
+import { explainLegacyApproval, introduce } from './config-view.js'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { gitHooks } from './git-workflow.js'
+import { config } from './config.js'
+import { roleDefaults } from './roles.js'
 import {
-  roleDefaults,
   type Repo,
-  type Stage,
-  type Config,
-  config,
-  stages,
   file,
   git,
   text,
@@ -34,68 +33,11 @@ import {
   json,
   meta,
   locked,
-  templates,
-} from './core.js'
+  skill,
+  records,
+} from './workspace.js'
+import { type Config, jsonSchema } from './schema.js'
 
-const events = ['PreCompact', 'UserPromptSubmit', 'Stop', 'SubagentStart', 'PreToolUse', 'SessionStart']
-const cmd = 'agent-workflow hook'
-const oldMatcher = '^(Agent|spawn_agent|send_input|SendMessage)$'
-const toolMatcher = (tools: string[]) =>
-  '^(' +
-  [
-    ...new Set([
-      'Agent',
-      'spawn_agent',
-      'send_input',
-      'SendMessage',
-      'apply_patch',
-      'Edit',
-      'Write',
-      ...tools,
-    ]),
-  ].join('|') +
-  ')$'
-const group = (key: string, matcher = oldMatcher) => ({
-  ...(key === 'PreToolUse' ? { matcher } : {}),
-  hooks: [{ type: 'command', command: cmd, timeout: 15 }],
-})
-const begin = '<!-- agent-workflow:start -->',
-  end = '<!-- agent-workflow:end -->'
-const previousBlock =
-  begin +
-  '\n阅读 .agent-workflow/WORKFLOW.md。接手任务先运行 agent-workflow status --active --json。用户询问或调整角色、模型时主动运行 agent-workflow config show --json。\n' +
-  end
-const oldBlock = previousBlock.replace(
-  '用户询问或调整角色、模型时主动运行 agent-workflow config show --json。',
-  '派发沿用本机 CLI 默认值。用户问分工时查 agent-workflow config show --json，问模型时按 WORKFLOW.md 加 --models。执行者只做任务书指定的工作。',
-)
-const block = [
-  begin,
-  '若收到执行者任务书或环境含 AGENT_WORKFLOW_WORKER，只做该任务，跳过下列主会话步骤。',
-  '主会话先读 .agent-workflow/WORKFLOW.md。每个新会话若尚未收到本项目派发提示，首次可写开发前主动运行 agent-workflow ensure --host <当前平台> --json（平台用 codex、agy、claude、gemini、copilot、cursor、kiro、qwen 或 opencode），接入当前平台并检查未完成任务。只读接手仅查 agent-workflow status --active --json。',
-  rule,
-  '直接沿用本机 CLI 默认值。问分工时查 agent-workflow config show --json，查询模型按需加 --models。Comet 流程遵循官方技能。',
-  end,
-].join('\n')
-const oldDispatchRule =
-  '主会话在动手实现前检查派发。能独立交付、验收明确且有可用执行器的实现，先写项目内任务书并实际运行 agent-workflow run build <任务书路径> --wait，单个任务也适用。' +
-  '命令直接返回报告，核对差异并复验。后台任务才需要 agent-workflow wait <编号>。小改、只读咨询、用户明确直做、无可用执行器或当前流程要求特定身份时直接按要求处理。'
-const oldDispatchBlock = block.replace(rule, oldDispatchRule)
-const priorBlock = previousBlock.replace('status --active --json。', 'status。')
-const manifest = meta + '/install.json'
-type Plan = {
-  hosts?: Parameters<typeof syncHost>[2]['hosts']
-  version: number
-  assets: Record<string, string>
-  hooks: string[]
-  git: boolean
-  agents: boolean
-  createdAgents: boolean
-  createdHooks: boolean
-  full?: boolean
-  codex?: boolean
-  matcher?: string
-}
 const assets: Record<string, string> = {
   [meta + '/config.schema.json']: 'config.schema.json',
   ...Object.fromEntries(
@@ -104,22 +46,25 @@ const assets: Record<string, string> = {
       'roles/' + k + '.md',
     ]),
   ),
-  [meta + '/WORKFLOW.md']: 'WORKFLOW.md',
-  'docs/AI-NOTES.md': 'AI-NOTES.md',
-  'docs/BACKLOG.md': 'BACKLOG.md',
   ...Object.fromEntries(
-    ['TASK', 'GUIDE', 'HANDOFF', 'NOTE', 'DESIGN', 'REVIEW', 'RETRO', 'REFLECT', 'CORRECT', 'NO-PROSE'].map(
-      (x) => [meta + '/templates/' + x + '.md', x + '.md'],
-    ),
+    templateNames.map((x) => [meta + '/templates/' + x + '.md', 'templates/' + x + '.md']),
   ),
 }
 const skillBase = (host?: Host) => (host === 'claude' ? '.claude' : '.agents') + '/skills/agent-workflow/'
-const skillAssets = ['SKILL.md', 'agents/openai.yaml']
+const skillAssets = () => [
+  'SKILL.md',
+  'agents/openai.yaml',
+  ...fs
+    .readdirSync(path.join(skill, 'references'))
+    .filter((n) => n.endsWith('.md'))
+    .sort()
+    .map((n) => 'references/' + n),
+]
 function syncSkill(r: Repo, plan: Plan, host?: Host, remove = false) {
   const base = skillBase(host)
   const main = file(r.root, base + 'SKILL.md')
   if (!remove && fs.existsSync(main) && !plan.assets[base + 'SKILL.md']) return
-  for (const name of skillAssets) {
+  for (const name of skillAssets()) {
     const rel = base + name,
       dst = file(r.root, rel)
     const existing = fs.existsSync(dst) ? text(dst).replace(/\r\n/g, '\n') : undefined
@@ -131,150 +76,14 @@ function syncSkill(r: Repo, plan: Plan, host?: Host, remove = false) {
       if (existing !== undefined && plan.assets[rel]) fs.unlinkSync(dst)
       continue
     }
-    const body = text(path.resolve(templates, '../skills/agent-workflow', name)).replace(/\r\n/g, '\n')
+    const body = text(file(skill, name)).replace(/\r\n/g, '\n')
     if (existing !== body) save(dst, body)
     plan.assets[rel] = hash(body)
   }
 }
-function gitHooks(r: Repo, remove: boolean) {
-  for (const stage of stages) {
-    const dst = git(r.root, 'rev-parse', '--path-format=absolute', '--git-path', 'hooks/' + stage)
-    const dir = path.join(r.shared, 'hooks')
-    if (path.relative(dir, dst) !== stage || fs.lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) {
-      console.warn('已配置独立 hooks 目录，跳过 ' + stage)
-      continue
-    }
-    const content =
-      '#!/bin/sh\n# managed by agent-workflow\nif [ -f .agent-workflow/config.yaml ] || [ -f .agent-workflow/config.json ]; then\n  agent-workflow check ' +
-      stage +
-      '\nfi\n'
-    const existing = fs.lstatSync(dst, { throwIfNoEntry: false })
-    if (existing) {
-      const legacy = content.replace('[ -f .agent-workflow/config.yaml ] || ', '')
-      if (existing.isFile() && [legacy, content].includes(text(dst))) {
-        if (remove) fs.unlinkSync(dst)
-        else if (text(dst) === legacy) save(dst, content, 0o755)
-      } else console.warn('保留现有钩子 ' + stage)
-    } else if (!remove) save(dst, content, 0o755)
-  }
-}
-function outstanding(r: Repo) {
-  // Project settings are part of the evidence snapshot. Do not invalidate an outstanding delivery.
-  const local = jobs(r).filter((j) => j.root === r.root && pending(j))
-  let digest: string | undefined
-  return (
-    local.find(active) ??
-    local.find(
-      (j) =>
-        (j.status === 'review' || j.status === 'done') &&
-        j.snapshot &&
-        j.snapshot === (digest ??= snapshot(r)),
-    )
-  )
-}
-
-// Copy durable data once. Old versions keep their originals, never live locks or approval tickets.
-function migrateState(r: Repo) {
-  const state = path.join(r.shared, 'agent-workflow')
-  const marker = path.join(r.state, 'migrated')
-  if (!fs.lstatSync(state, { throwIfNoEntry: false })?.isDirectory() || fs.existsSync(marker)) return
-  locked(r.state, () => {
-    if (fs.existsSync(marker)) return
-    if (jobs({ ...r, state }).some(active)) throw Error('旧版派发仍在运行，结束后再更新')
-    for (const name of ['local.json', 'executor.json', 'executors.json', 'runs', 'hosts']) {
-      const src = path.join(state, name)
-      if (!fs.existsSync(src)) continue
-      fs.cpSync(src, file(r.state, name), {
-        recursive: true,
-        force: false,
-        filter: (f) => !fs.lstatSync(f).isSymbolicLink(),
-      })
-    }
-    save(marker, '2.4.1\n')
-  })
-}
-
-export function install(r: Repo, action: string, args: string[], initial?: Config, claudeSkill = false) {
-  const host = hostArg(args, action === 'init')
-  r = { ...r, host }
-  if (process.env.AGENT_WORKFLOW_WORKER) throw Error('执行者不管理项目接入')
-  const m = file(r.root, manifest),
-    agents = file(r.root, 'AGENTS.md'),
-    hooks = file(r.root, '.codex/hooks.json')
-  const exists = fs.existsSync(m),
-    remove = action === 'uninstall'
-  if (!exists && action !== 'init') throw Error('未初始化，请先运行 agent-workflow init')
-  if (args.some((x) => !['--git-hooks', '--full', '--codex-hooks'].includes(x))) throw Error('未知安装选项')
-  const plan: Plan = exists
-    ? parse(m)
-    : {
-        version: 1,
-        assets: {},
-        hooks: [],
-        git: false,
-        agents: false,
-        createdAgents: !fs.existsSync(agents),
-        createdHooks: !fs.existsSync(hooks),
-      }
-  if (!remove && !initial && !hasConfig(r.root)) throw Error('缺少配置，请先使用 init 选择策略')
-  if (!remove) {
-    migrateState(r)
-    const busy = exists && outstanding(r)
-    if (busy) {
-      console.warn(
-        '已保留当前项目文件。请先处理派发 ' +
-          busy.id +
-          '，再运行 agent-workflow ' +
-          action +
-          ' 更新项目接入。',
-      )
-      return 'deferred'
-    }
-  }
-  const cfg = remove ? undefined : (initial ?? config(r))
-  const matcher = cfg ? toolMatcher(cfg.preferences.confirmTools) : plan.matcher
-  if (!remove && args.includes('--codex-hooks') && plan.hosts?.codex) {
-    syncHost(r, 'codex', plan, true)
-    delete plan.hosts.codex
-  }
-  plan.codex ||= args.includes('--codex-hooks') || !!plan.hooks.length
-  const current = plan.codex && fs.existsSync(hooks) ? parse(hooks) : {}
-  if (!current || typeof current !== 'object' || Array.isArray(current)) throw Error('hooks.json 格式错误')
-  current.hooks ??= {}
-  if (typeof current.hooks !== 'object' || Array.isArray(current.hooks)) throw Error('hooks 字段应为对象')
-  const original = json(current)
-  plan.full ||= args.includes('--full') || Object.keys(plan.assets).some((n) => n.includes('/templates/'))
-  for (const event of plan.codex ? events : []) {
-    const arr = current.hooks[event] ?? []
-    if (!Array.isArray(arr)) throw Error('Hook 事件格式错误 ' + event)
-    if (event === 'PreToolUse' && plan.hooks.includes(event)) {
-      const old = arr.findIndex((v: unknown) => json(v) === json(group(event, plan.matcher)))
-      if (old >= 0) arr[old] = group(event, matcher)
-    }
-    const pos = arr.findIndex((entry: unknown) => json(entry) === json(group(event, matcher)))
-    if (remove) {
-      if (plan.hooks.includes(event) && pos >= 0) {
-        arr.splice(pos, 1)
-        if (!arr.length) delete current.hooks[event]
-      }
-    } else if (
-      pos < 0 &&
-      !arr.some((entry: { hooks?: { command: string }[] }) => entry.hooks?.some((h) => h.command === cmd))
-    ) {
-      current.hooks[event] = [...arr, group(event, matcher)]
-      if (!plan.hooks.includes(event)) plan.hooks.push(event)
-    }
-  }
-  plan.matcher = matcher
-  const previous = fs.existsSync(agents) ? text(agents) : ''
-  if (!remove && previous.includes(begin) && !previous.includes(end))
-    throw Error('请先检查 AGENTS.md 中未闭合的标记')
-  if (!remove && !previous.includes(begin)) plan.createdAgents = !fs.existsSync(agents)
-  if (!remove) {
-    plan.git ||= args.includes('--git-hooks')
-  }
-  if (!remove && !hasYaml(r)) {
-    const project = initial ?? readProject(r)
+function upgradeConfig(r: Repo, initial?: Config) {
+  const project = hasYaml(r) ? undefined : (initial ?? readProject(r))
+  if (project) {
     if (!initial) {
       // 2.4.1 generated a project-wide 60 minute limit. Local overrides stay separate.
       if (project.defaults.timeoutMinutes === 60) project.defaults.timeoutMinutes = null
@@ -287,17 +96,26 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
       )
         project.documents.handoff = 'auto'
     }
-    if (!fs.existsSync(localYaml(r)) && fs.existsSync(path.join(r.state, 'local.json')))
-      saveLocal(r, readLocal(r))
-    saveProject(r.root, project)
-  } else if (!remove && !fs.existsSync(localYaml(r)) && fs.existsSync(path.join(r.state, 'local.json'))) {
-    saveLocal(r, readLocal(r))
   }
-  if (!remove) upgradePlatformKeys(r)
-  const entries = assets
-  for (const name of Object.keys(entries)) file(r.root, name)
-  for (const [name, src] of Object.entries(entries)) {
-    if (!remove && !plan.full && !['config.schema.json', 'WORKFLOW.md'].includes(src)) continue
+  if (!fs.existsSync(localYaml(r)) && fs.existsSync(path.join(r.state, 'local.json')))
+    saveLocal(r, readLocal(r))
+  if (project) saveProject(r.root, project)
+  upgradePlatformKeys(r)
+}
+
+function syncAssets(r: Repo, plan: Plan, remove: boolean, cfg?: Config) {
+  const legacy = meta + '/WORKFLOW.md'
+  if (plan.assets[legacy]) {
+    const f = file(r.root, legacy)
+    if (fs.existsSync(f)) {
+      if (hash(text(f).replace(/\r\n/g, '\n')) === plan.assets[legacy]) fs.unlinkSync(f)
+      else console.warn('保留已修改的旧指引，请核对并合并项目规则 ' + legacy)
+    }
+    delete plan.assets[legacy]
+  }
+  for (const name of Object.keys(assets)) file(r.root, name)
+  for (const [name, src] of Object.entries(assets)) {
+    if (!remove && !plan.full && src !== 'config.schema.json') continue
     if (cfg && src.startsWith('roles/') && !Object.hasOwn(cfg.roles, path.basename(src, '.md'))) continue
     const dst = file(r.root, name)
     if (fs.existsSync(dst)) {
@@ -312,47 +130,85 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
       }
     } else if (remove) continue
     const content =
-      src === 'config.schema.json' ? jsonSchema() : text(path.join(templates, src)).replace(/\r\n/g, '\n')
+      src === 'config.schema.json' ? jsonSchema() : text(file(skill, 'assets/' + src)).replace(/\r\n/g, '\n')
     if (!fs.existsSync(dst) || hash(content) !== plan.assets[name]) save(dst, content)
     plan.assets[name] = hash(content)
   }
-  const exact = plan.agents
-    ? [
-        block,
-        oldDispatchBlock,
-        oldBlock,
-        previousBlock,
-        priorBlock,
-        oldBlock.replace('status --active --json。', 'status。'),
-        oldDispatchBlock.replace('status --active --json。', 'status。'),
-        block.replace('status --active --json。', 'status。'),
-      ]
-        .flatMap((s) => [s, s.replace(/\n/g, '\r\n')])
-        .find((s) => previous.includes(s))
-    : undefined
-  if (remove) {
-    if (exact) {
-      const pos = previous.indexOf(exact)
-      const rest = previous.slice(0, pos).replace(/\r?\n\r?\n$/, '') + previous.slice(pos + exact.length)
-      if (!rest.trim() && plan.createdAgents) fs.unlinkSync(agents)
-      else if (rest !== previous && !rest.includes(begin)) save(agents, rest)
-    }
-  } else if (exact && exact.replace(/\r\n/g, '\n') !== block) {
-    save(agents, previous.replace(exact, exact.includes('\r\n') ? block.replace(/\n/g, '\r\n') : block))
-  } else if (!previous.includes(begin)) {
-    save(agents, previous + (previous ? '\n\n' : '') + block + (previous ? '' : '\n'))
-    plan.agents = true
-  }
-  if (json(current) !== original) {
-    if (
-      remove &&
-      plan.createdHooks &&
-      !Object.keys(current.hooks).length &&
-      Object.keys(current).length === 1
+}
+
+export function install(r: Repo, action: string, args: string[], initial?: Config, claudeSkill = false) {
+  const host = hostArg(args, action === 'init')
+  if (workerId()) throw Error('执行者不管理项目接入')
+  if (args.some((x) => !['--git-hooks', '--full', '--codex-hooks'].includes(x))) throw Error('未知安装选项')
+  if (action !== 'init' && !fs.existsSync(file(r.root, manifest)))
+    throw Error('未初始化，请先运行 agent-workflow init')
+  return withInstallationLock(r, action, (current) =>
+    applyInstall({ ...current, host }, action, args, initial, claudeSkill),
+  )
+}
+
+function applyInstall(
+  r: Repo,
+  action: string,
+  args: string[],
+  initial: Config | undefined,
+  claudeSkill: boolean,
+) {
+  const host = r.host
+  const m = file(r.root, manifest),
+    agents = file(r.root, 'AGENTS.md'),
+    hooks = file(r.root, files.codex)
+  const exists = fs.existsSync(m),
+    remove = action === 'uninstall'
+  const plan: Plan = exists
+    ? parse(m)
+    : {
+        version: 1,
+        assets: {},
+        hooks: [],
+        git: false,
+        agents: false,
+        createdAgents: !fs.existsSync(agents),
+        createdHooks: !fs.existsSync(hooks),
+      }
+  if (!remove && !initial && !hasConfig(r.root)) throw Error('缺少配置，请先使用 init 选择策略')
+  if (!remove) migrateState(r)
+  const busy = exists && outstanding(r)
+  if (busy) {
+    console.warn(
+      '已保留当前项目文件。请先处理派发 ' + busy.id + '，再运行 agent-workflow ' + action + ' 更新项目接入。',
     )
-      fs.unlinkSync(hooks)
-    else save(hooks, json(current))
+    return 'deferred'
   }
+  const cfg = remove ? undefined : (initial ?? config(r))
+  if (remove) {
+    for (const h of hosts) {
+      if (!plan.hosts?.[h]) continue
+      const status = hostStatus(r, h)
+      if (status.message) throw Error('请先修复 ' + h + ' 配置。' + status.message)
+    }
+  }
+  const applyInstructions = prepareInstructions(agents, plan, remove)
+  const applyCodex = prepareCodex(
+    r,
+    plan,
+    remove,
+    args.includes('--codex-hooks'),
+    cfg?.preferences.confirmTools,
+  )
+  plan.full ||= args.includes('--full') || Object.keys(plan.assets).some((n) => n.includes('/templates/'))
+  if (!remove) {
+    plan.git ||= args.includes('--git-hooks')
+  }
+  if (!remove && exists) {
+    migrateIndex(r)
+    delete plan.assets[records.legacyIndex]
+    delete plan.assets['docs/BACKLOG.md']
+  }
+  if (!remove) upgradeConfig(r, initial)
+  syncAssets(r, plan, remove, cfg)
+  applyInstructions()
+  applyCodex()
   for (const target of ['codex', 'claude'] as const) {
     if (
       plan.assets[skillBase(target) + 'SKILL.md'] ||
@@ -377,10 +233,12 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
     else gitHooks(r, remove)
   }
   for (const h of hosts) {
-    if (!remove && (host !== h || (h === 'codex' && plan.codex))) continue
+    if (!remove && host !== h && !plan.hosts?.[h]) continue
+    if (!remove && h === 'codex' && plan.codex) continue
     try {
       syncHost(r, h, plan, remove)
     } catch (e) {
+      if (remove) throw Error('卸载未完成，已保留清单。请核对 ' + h + '。' + (e as Error).message)
       console.warn('已保留 ' + h + ' 现有配置。' + (e as Error).message)
     }
   }
@@ -389,6 +247,7 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
     console.log('已卸载。自定义文件、任务报告和实际文档保留。')
   } else {
     save(m, json(plan))
+    if (action === 'update') explainLegacyApproval(r)
     if (!exists && action === 'init') introduce(r, config(r))
     if (host) console.log('主会话接入', host, hostStatus(r, host).state, '。宿主可能要求信任或重开会话。')
     console.log(
@@ -396,18 +255,19 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
       plan.codex ? '可在 /hooks 中查看 Codex 钩子。' : '可通过 AGENTS.md 与命令行使用。',
     )
   }
+  return undefined
 }
-export function ensureHost(r: Repo, host: Parameters<typeof syncHost>[1]) {
-  if (process.env.AGENT_WORKFLOW_WORKER) throw Error('执行者不管理项目接入')
-  const m = file(r.root, manifest)
-  if (!fs.existsSync(m)) throw Error('请先运行 agent-workflow init')
-  const status = hostStatus(r, host)
-  if (
-    status.state !== 'missing' &&
-    (status.state !== 'installed' || fs.existsSync(file(r.root, skillBase(host) + 'SKILL.md')))
-  )
-    return status
+export function ensureHost(r: Repo, host: Host) {
+  if (workerId()) throw Error('执行者不管理项目接入')
   return locked(r.state, () => {
+    const m = file(r.root, manifest)
+    if (!fs.existsSync(m)) throw Error('请先运行 agent-workflow init')
+    const status = hostStatus(r, host)
+    if (
+      status.state !== 'missing' &&
+      (status.state !== 'installed' || fs.existsSync(file(r.root, skillBase(host) + 'SKILL.md')))
+    )
+      return status
     const busy = outstanding(r)
     if (busy)
       return {
@@ -423,76 +283,4 @@ export function ensureHost(r: Repo, host: Parameters<typeof syncHost>[1]) {
     if (before !== json(plan)) save(m, json(plan))
     return hostStatus(r, host)
   })
-}
-export function check(r: Repo, c: Config, stage: Stage, input = '') {
-  if (!stages.includes(stage)) throw Error('未知检查阶段')
-  if (stage === 'pre-commit') {
-    const names = git(
-      r.root,
-      '-c',
-      'core.quotepath=false',
-      'diff',
-      '--cached',
-      '--diff-filter=AM',
-      '--name-only',
-      '-z',
-    ).split('\0')
-    for (const f of names.filter(
-      (n) => n === 'AGENTS.md' || n === meta + '/WORKFLOW.md' || /^docs\/ai-notes\/.+\.md$/.test(n),
-    )) {
-      const content = git(r.root, 'show', ':' + f)
-      if (Buffer.byteLength(content) > c.documents.noteBudgetKiB * 1024) throw Error(f + ' 超出文档容量')
-      const added = git(r.root, 'diff', '--cached', '-U0', '--', f)
-      if (/^\+\s*(?:#+\s*|[-*]\s*)?20\d\d[-/.]\d{1,2}[-/.]\d{1,2}/m.test(added))
-        throw Error(f + ' 请直接修改现行规则，避免按日期追加')
-    }
-  }
-  if (stage === 'pre-push' && c.preferences.excludeDelivery.length) {
-    input = input.trim()
-    const ranges = input
-      ? input.split(/\r?\n/).map((line) => {
-          const [, local, , remote] = line.split(/\s+/)
-          if (!/^[0-9a-f]{40,64}$/.test(local) || !/^[0-9a-f]{40,64}$/.test(remote))
-            throw Error('无法读取推送范围')
-          return /^0+$/.test(local) ? '' : /^0+$/.test(remote) ? local : remote + '..' + local
-        })
-      : ['HEAD']
-    for (const range of ranges.filter(Boolean)) {
-      const bad = git(
-        r.root,
-        '--literal-pathspecs',
-        'log',
-        '--format=%h',
-        '--full-history',
-        '-1',
-        range,
-        '--',
-        ...c.preferences.excludeDelivery,
-      )
-      if (bad) throw Error('待交付提交含禁止路径，请检查 ' + bad)
-    }
-  }
-  for (const [exe, ...args] of c.checks[stage] || []) {
-    const result = spawnSync(exe, args, { windowsHide: true, cwd: r.root, stdio: 'inherit', shell: false })
-    if (result.status !== 0) throw Error(stage + ' 检查未通过：' + exe + ' ' + (result.error?.message || ''))
-  }
-}
-export function worktree(r: Repo, branch: string, dst: string, base = 'HEAD', checkUpstream = false) {
-  if (!branch || !dst || [branch, dst, base].some((a) => a.startsWith('-')))
-    throw Error('worktree <新分支> <目标路径> [起点]')
-  git(r.root, 'check-ref-format', '--branch', branch)
-  const head = git(r.root, 'rev-parse', '--verify', '--end-of-options', base + '^{commit}')
-  if (checkUpstream) {
-    const local = git(r.root, 'rev-parse', '--symbolic-full-name', base)
-    if (local.startsWith('refs/heads/')) {
-      const up = git(r.root, 'for-each-ref', '--format=%(upstream)', local).split('\n')[0]
-      if (up && Number(git(r.root, 'rev-list', '--count', head + '..' + up)))
-        throw Error('起点落后于 ' + up + '，请核对后重新选择起点')
-    }
-  }
-  const target = path.resolve(dst)
-  if (fs.existsSync(target)) throw Error('目标目录已存在')
-  git(r.root, 'worktree', 'add', '-b', branch, target, head)
-  console.log(target, head)
-  if (!hasConfig(target)) console.warn('该提交中没有工作流配置，请在新 worktree 中单独 init。')
 }

@@ -1,17 +1,21 @@
+import { z } from 'zod'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Provider } from './core.js'
+export type Provider = string
+export const platformId = (id: string) => (id === 'gpt' ? 'codex' : id)
 
 // Only local registrations can supply a command. Shared settings select an ID.
-export type Adapter = {
-  executable: string
-  args: string[]
-  readOnlyArgs?: string[]
-  modelArgs?: string[]
-  effortArgs?: string[]
-  acpArgs?: string[]
-}
+const argv = z.array(z.string())
+const adapterSchema = z.looseObject({
+  executable: z.string(),
+  args: argv,
+  readOnlyArgs: argv.optional(),
+  modelArgs: argv.optional(),
+  effortArgs: argv.optional(),
+  acpArgs: argv.optional(),
+})
+export type Adapter = z.infer<typeof adapterSchema>
 type Cli = {
   commands: string[]
   args: string[]
@@ -127,18 +131,15 @@ export function adapter(state: string, id = 'generic'): Adapter {
   }
   throw Error('请先用 config platform 注册本机执行平台 ' + id)
 }
-export function validateAdapter(v: Adapter) {
+export function validateAdapter(value: unknown): Adapter {
+  const result = adapterSchema.safeParse(value)
   if (
-    !v ||
-    typeof v.executable !== 'string' ||
-    !path.isAbsolute(v.executable) ||
-    !fs.statSync(v.executable, { throwIfNoEntry: false })?.isFile() ||
-    !Array.isArray(v.args) ||
-    [v.args, v.readOnlyArgs, v.modelArgs, v.effortArgs, v.acpArgs].some(
-      (a) => a !== undefined && (!Array.isArray(a) || a.some((x) => typeof x !== 'string')),
-    )
+    !result.success ||
+    !path.isAbsolute(result.data.executable) ||
+    !fs.statSync(result.data.executable, { throwIfNoEntry: false })?.isFile()
   )
     throw Error('自定义执行平台需要绝对路径和字符串参数数组')
+  const v = result.data
   if (process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(v.executable)) {
     const resolved = shim(v.executable)
     if (!resolved) throw Error('请用实际可执行文件和参数注册本机程序')
@@ -152,21 +153,51 @@ export function capabilities(provider: Provider, state: string) {
   return {
     provider,
     readOnly: !!spec.readOnlyArgs,
+    readOnlyMode: !spec.readOnlyArgs
+      ? 'unsupported'
+      : provider === 'codex'
+        ? 'sandbox-argument'
+        : !builtin(provider)
+          ? 'adapter-declared'
+          : spec.readOnlyArgs.length
+            ? 'cli-arguments'
+            : 'workspace-check',
     model: !!spec.modelArgs?.some((x) => x.includes('{value}')),
     effort: !!spec.effortArgs?.some((x) => x.includes('{value}')),
     modelAccess: 'unverified',
   }
 }
-export function parameters(
-  provider: Provider,
-  state: string,
-  readOnly: boolean,
-  model?: string,
-  effort?: string,
-) {
+type LaunchOptions = {
+  root: string
+  output: string
+  readOnly: boolean
+  model?: string
+  effort?: string
+  autoApproval: boolean
+  agyMode?: string
+}
+export function parameters(provider: Provider, state: string, options: LaunchOptions) {
+  const { readOnly, model, effort } = options
   const cli = builtin(provider)
   const spec = cli ?? adapter(state, provider)
   const args = [...(cli?.args ?? [])]
+  if (provider === 'codex') {
+    args.push(
+      'exec',
+      '--ephemeral',
+      ...(!readOnly && options.autoApproval
+        ? ['--approve-for-me']
+        : ['-s', readOnly ? 'read-only' : 'workspace-write']),
+      '-C',
+      options.root,
+      '-o',
+      options.output,
+    )
+  } else if (provider === 'agy') {
+    const mode = readOnly ? 'plan' : (options.agyMode ?? 'inherit')
+    args.push('--sandbox')
+    if (!readOnly && mode !== 'inherit') args.push('--mode', mode)
+  }
   if (readOnly) {
     if (!spec.readOnlyArgs) throw Error('未声明只读参数 readOnlyArgs')
     args.push(...spec.readOnlyArgs)
@@ -193,6 +224,7 @@ function shim(file: string) {
     if (/\.exe$/i.test(entry)) return [entry]
     if (/\.[cm]?js$/i.test(entry) || !path.extname(entry)) return [process.execPath, entry]
   }
+  return undefined
 }
 export function executable(p: Provider, state = ''): string[] {
   const cli = builtin(p)

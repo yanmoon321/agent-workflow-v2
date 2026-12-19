@@ -1,17 +1,17 @@
+import { tempProject } from './fixture.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import os from 'node:os'
 import { spawnSync } from 'node:child_process'
-import { cli, repo, save, json, parse, text, git } from '../dist/core.js'
-import { hosts, hostStatus } from '../dist/hosts.js'
-import { put, record, report } from '../dist/dispatch.js'
+import { cli, repo, save, json, parse, text, git } from '../dist/workspace.js'
+import { hosts } from '../dist/host-context.js'
+import { hostStatus } from '../dist/hosts.js'
+import { put, record, report } from '../dist/jobs.js'
 import { randomUUID } from 'node:crypto'
 
 function project(t) {
-  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workflow switch 接手 ')))
-  t.after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 180 }))
+  const tmp = tempProject(t, 'workflow switch 接手 ')
   const root = path.join(tmp, 'repo')
   fs.mkdirSync(root)
   const f = (n) => path.join(root, n)
@@ -33,7 +33,7 @@ function project(t) {
   const env = { ...process.env }
   for (const k of Object.keys(env))
     if (
-      /^(AGENT_WORKFLOW_|CODEX_THREAD_ID|CODEX_SESSION_ID|CLAUDECODE|CLAUDE_CODE_SESSION_ID|AGY_SESSION_ID|ANTIGRAVITY_SESSION_ID|GEMINI_CLI|GEMINI_SESSION_ID|COPILOT_SESSION_ID|CURSOR_AGENT|CURSOR_TRACE_ID|KIRO_SESSION_ID|QWEN_CODE_SESSION_ID|OPENCODE)/.test(
+      /^(AGENT_WORKFLOW_(?!DATA_DIR$)|CODEX_THREAD_ID|CODEX_SESSION_ID|CLAUDECODE|CLAUDE_CODE_SESSION_ID|AGY_SESSION_ID|ANTIGRAVITY_SESSION_ID|GEMINI_CLI|GEMINI_SESSION_ID|COPILOT_SESSION_ID|CURSOR_AGENT|CURSOR_TRACE_ID|KIRO_SESSION_ID|QWEN_CODE_SESSION_ID|OPENCODE)/.test(
         k,
       )
     )
@@ -85,7 +85,7 @@ function invoker(h, config, call) {
     const result = call(
       args,
       json(input),
-      worker ? { AGENT_WORKFLOW_WORKER: 'job' } : {},
+      worker ? { AGENT_WORKFLOW_WORKER: worker === true ? 'job' : worker } : {},
       h === 'kiro' && !start && !worker && tool !== 'read_file' ? 2 : 0,
     )
     return result
@@ -111,7 +111,7 @@ test('九平台切换、同平台再次接手和无写入状态检查，共用�
     const first = boot(h)
     assert.equal(first.host.state, 'installed')
     assert.match(first.instructions, /run build/)
-    assert.match(first.instructions, /run build \.agent-workflow\/tasks\/feature\.md/)
+    assert.match(first.instructions, /run build docs\/workflow\/tasks\/feature\.md/)
     assert.match(first.instructions, /复验通过后执行 agent-workflow done/)
     assert.match(first.instructions, /能并行就同时派发/)
     assert.match(first.instructions, /每 20 分钟查看运行检查/)
@@ -182,7 +182,7 @@ test('九平台切换、同平台再次接手和无写入状态检查，共用�
     }
     assert.match(invoke(true), new RegExp(j.id))
     assert.match(invoke(false), /写入任务/)
-    assert.doesNotMatch(invoke(false, true), /写入任务/)
+    assert.doesNotMatch(invoke(false, j.id), /写入任务|身份未关联|拒绝|deny|block/)
     assert.doesNotMatch(invoke(false, false, false, 'read_file'), /写入任务/)
   }
   put(r, { ...j, status: 'closed' })
@@ -246,6 +246,8 @@ test('派发、切换平台时保留待核验证据、按需关联复查，拒�
   const run = (...args) => aw('run', ...args).match(/[0-9a-f-]{36}/)[0]
   const id = run('build', 'task.md', '--require-review')
   assert.match(aw('wait', id), /DELIVER/)
+  aw('uninstall')
+  assert.ok(fs.existsSync(f('.agent-workflow/install.json')), 'pending delivery must survive uninstall')
   const next = boot('claude')
   assert.equal(next.host.state, 'deferred')
   assert.ok(!fs.existsSync(f(next.host.path)))
@@ -257,13 +259,15 @@ test('派发、切换平台时保留待核验证据、按需关联复查，拒�
   assert.match(call(['done', review, '--json'], '', {}, 1), /A1/)
   const proof = JSON.parse(aw('done', review, 'A1:output.txt DELIVER', '--json'))
   assert.equal(proof.evidence, 'A1:output.txt DELIVER')
+  aw('reject', review, 'review withdrawn')
+  assert.match(call(['done', id], '', {}, 1), /review/)
+  const replacement = run('review', 'task.md', '--for', id, '--wait')
+  aw('done', replacement, 'A1: independent verification')
   aw('done', id, 'checked output.txt')
-  const delivery = boot('claude')
-  assert.equal(delivery.host.state, 'deferred')
-  assert.match(delivery.instructions, new RegExp(id + ' build done'))
-  aw('accept', id, '--confirm')
+  assert.ok(!JSON.parse(aw('status', '--active', '--json')).jobs.some((job) => job.id === id))
   assert.equal(boot('claude').host.state, 'installed')
-  assert.equal(parse(record(r, id)).status, 'accepted')
+  assert.equal(parse(record(r, id)).status, 'done')
+  assert.match(call(['reject', replacement, 'late withdrawal'], '', {}, 1), /不能单独撤回/)
   assert.match(text(report(r, review)), /A1/)
 })
 
@@ -296,7 +300,10 @@ test('同步执行复用真实执行器进程，保留失败记录、禁止递�
   assert.equal(first.status, 'failed')
   assert.equal(first.attempts, 1)
   save(f('task.md'), 'A1 SECOND')
-  assert.match(aw('retry', first.id), /success second/)
+  assert.match(text(f('.claude/skills/agent-workflow/references/verification.md')), /retry .*不另加 --wait/)
+  assert.match(call(['retry', first.id, '--host', 'codex', '--wait'], '', {}, 1), /retry 只接收原任务编号/)
+  assert.equal(parse(record(r, first.id)).status, 'failed')
+  assert.match(aw('retry', first.id, '--host', 'codex'), /success second/)
   const job = JSON.parse(aw('status', '--active', '--json')).jobs[0]
   assert.equal(job.previous, first.id)
   assert.equal(job.status, 'review')
@@ -308,7 +315,8 @@ test('同步执行复用真实执行器进程，保留失败记录、禁止递�
   save(f('ok.txt'), 'later changes')
   const next = JSON.parse(aw('ensure', '--host', 'agy', '--json'))
   assert.equal(next.host.state, 'installed')
-  assert.match(call(['accept', job.id, '--confirm'], '', {}, 1), /现场/)
+  call(['accept', job.id, '--confirm'], '', {}, 1)
+  assert.equal(parse(record(r, job.id)).status, 'done')
 })
 
 test('旧 Codex 可选钩子升级后保持单份，写入拦截与现有确认机制共存', (t) => {
@@ -329,7 +337,10 @@ test('旧 Codex 可选钩子升级后保持单份，写入拦截与现有确认�
   put(r, j)
   const event = { hook_event_name: 'PreToolUse', tool_name: 'apply_patch' }
   assert.match(call(['hook'], json(event)), /写入任务/)
-  assert.doesNotMatch(call(['hook'], json(event), { AGENT_WORKFLOW_WORKER: 'id' }), /写入任务/)
+  assert.match(call(['hook'], json(event), { AGENT_WORKFLOW_WORKER: 'id' }), /执行身份未关联/)
+  assert.doesNotMatch(call(['hook'], json(event), { AGENT_WORKFLOW_WORKER: j.id }), /deny|写入任务/)
+  put(r, { ...j, readOnly: true })
+  assert.match(call(['hook'], json(event), { AGENT_WORKFLOW_WORKER: j.id }), /此任务只读/)
   put(r, { ...j, status: 'closed' })
   aw('update')
   const cfg = parse(f(item.host.path))
@@ -338,4 +349,71 @@ test('旧 Codex 可选钩子升级后保持单份，写入拦截与现有确认�
   assert.match(call(['hook'], json({ hook_event_name: 'SessionStart' })), /run build/)
   aw('uninstall')
   assert.ok(!fs.existsSync(f(item.host.path)))
+})
+
+test('旧 Codex 钩子同样识别子会话和驼峰工具字段', (t) => {
+  const { aw, call } = project(t)
+  aw('init', '--codex-hooks')
+  const invoke = (event) => JSON.parse(call(['hook'], JSON.stringify(event)))
+  const native = { hookEventName: 'PreToolUse', toolName: 'spawn_agent', tool_input: {} }
+  assert.equal(invoke(native).hookSpecificOutput?.permissionDecision, 'deny')
+  assert.deepEqual(invoke({ hook_event_name: 'PreCompact', session_id: 'a', subagent_id: 'b' }), {})
+})
+
+test('卸载预检保留损坏的宿主、清单与项目文件，修好后可重试', (t) => {
+  const { f, call, aw } = project(t)
+  aw('init', '--host', 'claude')
+  const manifest = f('.agent-workflow/install.json')
+  const hooks = f('.claude/settings.json')
+  const original = text(hooks)
+  const plan = text(manifest)
+  const agents = text(f('AGENTS.md'))
+  save(hooks, '{')
+  assert.match(call(['uninstall'], '', {}, 1), /claude/)
+  assert.equal(text(hooks), '{')
+  assert.equal(text(manifest), plan)
+  assert.equal(text(f('AGENTS.md')), agents)
+  save(hooks, original)
+  aw('uninstall')
+  assert.ok(!fs.existsSync(manifest))
+  assert.ok(!fs.existsSync(hooks))
+})
+
+test('OpenCode 写入前遇到钩子异常会明确报错，读操作仍可继续', async (t) => {
+  const { root, f, aw } = project(t)
+  aw('init', '--host', 'opencode')
+  const file = f('.opencode/plugins/agent-workflow.js')
+  const body = text(file)
+    .replace("import { Plugin } from '@opencode/plugin'", 'const Plugin={define:x=>x}')
+    .replace(
+      "import { spawnSync } from 'node:child_process'",
+      'const spawnSync=() => globalThis.opencodeResult',
+    )
+  globalThis.opencodeResult = { status: 1, stderr: 'secret' }
+  t.after(() => delete globalThis.opencodeResult)
+  const api = {}
+  const bus = {
+    hook: (k, fn) => {
+      api[k] = fn
+    },
+  }
+  const plugin = (await import('data:text/javascript;base64,' + Buffer.from(body).toString('base64'))).default
+  await plugin.setup({ session: bus, tool: bus, location: { directory: root } })
+  api['execute.before']({ tool: 'read' })
+  assert.throws(
+    () => api['execute.before']({ tool: 'write' }),
+    (e) => /agent-workflow/.test(e.message) && !e.message.includes('secret'),
+  )
+  const event = { system: [], sessionID: 'abc' }
+  api.context(event)
+  assert.match(event.system[0].text, /agent-workflow/)
+  globalThis.opencodeResult = { status: 0, stdout: 'invalid' }
+  assert.throws(() => api['execute.before']({ tool: 'edit' }), /agent-workflow/)
+  globalThis.opencodeResult = { status: 0, stdout: JSON.stringify({ context: 'recovered' }) }
+  api.context(event)
+  assert.equal(event.system.at(-1).text, 'recovered')
+  const custom = text(file) + '\n// customized\n'
+  save(file, custom)
+  aw('update')
+  assert.equal(text(file), custom)
 })

@@ -1,8 +1,8 @@
+import { tempProject } from './fixture.mjs'
 import { parse as yaml } from 'yaml'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { spawnSync, spawn } from 'node:child_process'
 
@@ -25,8 +25,7 @@ const commands = {
 const ids = Object.keys(commands)
 
 function fixture(t, tools = ids, init = []) {
-  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workflow cli 发现 ')))
-  t.after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 }))
+  const tmp = tempProject(t, 'workflow cli 发现 ')
   const root = path.join(tmp, 'project'),
     bin = path.join(tmp, 'bin'),
     home = path.join(tmp, 'home')
@@ -47,7 +46,7 @@ function fixture(t, tools = ids, init = []) {
   for (const k of Object.keys(env))
     if (
       ['path', 'anthropic_model', 'claude_code_effort_level'].includes(k.toLowerCase()) ||
-      /^(?:AGENT_WORKFLOW_|CODEX_THREAD_ID|CODEX_SESSION_ID|CLAUDECODE|CLAUDE_CODE_SESSION_ID|AGY_SESSION_ID|ANTIGRAVITY_SESSION_ID|GEMINI_CLI|GEMINI_SESSION_ID|COPILOT_SESSION_ID|CURSOR_AGENT|CURSOR_TRACE_ID|KIRO_SESSION_ID|QWEN_CODE_SESSION_ID|OPENCODE)/i.test(
+      /^(?:AGENT_WORKFLOW_(?!DATA_DIR$)|CODEX_THREAD_ID|CODEX_SESSION_ID|CLAUDECODE|CLAUDE_CODE_SESSION_ID|AGY_SESSION_ID|ANTIGRAVITY_SESSION_ID|GEMINI_CLI|GEMINI_SESSION_ID|COPILOT_SESSION_ID|CURSOR_AGENT|CURSOR_TRACE_ID|KIRO_SESSION_ID|QWEN_CODE_SESSION_ID|OPENCODE)/i.test(
         k,
       )
     )
@@ -531,4 +530,77 @@ test('同平台的只读任务组遵守用户上限，部分失败仍能收回�
   assert(Date.parse(good.start) >= Date.parse(bad.end))
   assert.match(aw('wait', good.id), /received/)
   aw('done', good.id)
+})
+
+test('doctor 区分标准双事件、扩展六事件和缺失事件', (t) => {
+  const { aw, fail, root, install, write } = fixture(t, [], ['--host', 'codex'])
+  install('agent-workflow')
+  assert.match(aw('doctor'), /Codex Hooks:.*已配置/)
+  aw('update', '--codex-hooks')
+  assert.match(aw('doctor'), /Codex Hooks:.*已配置/)
+  const f = '.codex/hooks.json'
+  const obj = JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'))
+  delete obj.hooks.Stop
+  write(f, JSON.stringify(obj))
+  assert.match(fail('doctor'), /缺少 Hook Stop/)
+})
+
+test('Codex 自动审批仅本机明确授权，旧项目升级不扩大权限', (t) => {
+  const { aw, fail, show, root, env, dry } = fixture(t, ['codex', 'kiro'])
+  const file = path.join(root, '.agent-workflow/config.yaml')
+  const input = fs.readFileSync(file, 'utf8')
+  const build = () => JSON.parse(aw('run', 'build', 'task.md', '--dry-run', '--platform', 'codex')).command
+  assert.doesNotMatch(input, /autoReview/)
+  assert.ok(build().includes('workspace-write'))
+  const legacy = input.replace('preferences:', 'preferences:\n  autoReview: true # legacy')
+  fs.writeFileSync(file, legacy)
+  const update = spawnSync(process.execPath, [cli, 'update'], {
+    cwd: root,
+    env,
+    encoding: 'utf8',
+    windowsHide: true,
+  })
+  assert.equal(update.status, 0, update.stderr)
+  assert.match(update.stderr, /providers.codex.autoApproval/)
+  assert.equal(fs.readFileSync(file, 'utf8'), legacy)
+  assert.equal(show().providers.codex.autoApproval, false)
+  assert.ok(!build().includes('--approve-for-me'))
+  const modes = Object.fromEntries(show().capabilities.map((c) => [c.provider, c.readOnlyMode]))
+  assert.equal(modes.codex, 'sandbox-argument')
+  assert.equal(modes.kiro, 'workspace-check')
+  aw('config', 'set', 'preferences.stallMinutes', 'null')
+  assert.equal(show().preferences.stallMinutes, null)
+  const key = 'providers.codex.autoApproval'
+  const local = show().local
+  fs.appendFileSync(local, '  autoReview: false\n')
+  assert.ok(!build().includes('--approve-for-me'))
+  assert.match(fail('config', 'set', 'preferences.autoReview', 'true'), /autoReview/)
+  assert.match(fail('config', 'set', key, 'yes'), /autoApproval/)
+  aw('config', 'set', key, 'true')
+  assert.equal(show().providers.codex.autoApproval, true)
+  const args = build()
+  assert.ok(args.includes('--approve-for-me'))
+  assert.ok(!args.includes('workspace-write'))
+  const readonly = dry('--platform', 'codex')
+  assert.ok(readonly.includes('read-only') && !readonly.includes('--approve-for-me'))
+  aw('config', 'unset', key)
+  assert.ok(build().includes('workspace-write'))
+  aw('config', 'set', key, 'true')
+  assert.notEqual(spawnSync(git, ['add', '-f', local], { cwd: root, env, windowsHide: true }).status, 0)
+  // Recreate a pre-upgrade checkout to exercise both authorization and the fallback command.
+  const legacyDir = path.join(root, '.agent-workflow/runtime')
+  const state = path.dirname(local)
+  assert.equal(path.dirname(path.dirname(state)), fs.realpathSync(env.AGENT_WORKFLOW_DATA_DIR))
+  assert.equal(path.dirname(path.dirname(legacyDir)), root)
+  fs.renameSync(state, legacyDir)
+  const prior = path.join(legacyDir, 'local.yaml')
+  assert.equal(spawnSync(git, ['add', '-f', prior], { cwd: root, env, windowsHide: true }).status, 0)
+  assert.match(fail('config', 'set', key, 'true'), /Git 跟踪/)
+  assert.equal(show().providers.codex.autoApproval, false)
+  assert.ok(build().includes('workspace-write'))
+  assert.ok(dry('--platform', 'codex').includes('read-only'))
+  aw('config', 'set', key, 'false')
+  assert.ok(build().includes('workspace-write'))
+  fs.writeFileSync(file, input.replace('providers: {}', 'providers: {codex: {autoApproval: true}}'))
+  assert.match(fail('config', 'show'), /providers/)
 })

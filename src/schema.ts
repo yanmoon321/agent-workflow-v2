@@ -22,6 +22,8 @@ const route = z.strictObject({
 })
 const scoped = z.union([option, z.strictObject({ platform: id, value: option })]).optional()
 const limits = z.strictObject({ limit: positive.optional() })
+const codexOptions = limits.extend({ autoApproval: z.boolean().optional() })
+const agyOptions = limits.extend({ mode: z.enum(['inherit', 'auto', 'accept-edits']).optional() })
 const guards = z.strictObject({
   maxCriteria: positive.nullable().optional(),
   maxFiles: positive.nullable().optional(),
@@ -62,7 +64,7 @@ export const projectSchema = z.strictObject({
       handoffReminder: z.boolean(),
       checkUpstream: z.boolean(),
       strictEvidence: z.boolean(),
-      autoReview: z.boolean(),
+      autoReview: z.boolean().describe('旧字段，已忽略。仅本机 providers.codex.autoApproval 可授权'),
       crossReview: list,
       independentReview: list,
       confirmTools: list,
@@ -75,10 +77,31 @@ export const localSchema = z
     defaults: defaults.partial(),
     roles: z.record(roleName, route.extend({ model: scoped, effort: scoped })),
     guards,
-    preferences: reminders,
-    providers: z.record(id, limits.extend({ mode: z.enum(['inherit', 'auto', 'accept-edits']).optional() })),
+    preferences: reminders.extend({ autoReview: z.literal(false).optional() }),
+    providers: z
+      .object({ agy: agyOptions.optional(), codex: codexOptions.optional() })
+      .catchall(limits)
+      .refine((obj) => Object.keys(obj).every((k) => id.safeParse(k).success), '无效平台名'),
   })
   .partial()
+
+// Parsed files may omit preferences and timeout. Effective settings have both.
+const effective = projectSchema.extend({
+  defaults: defaults.extend({ timeoutMinutes: defaults.shape.timeoutMinutes.unwrap() }),
+  providers: z.record(id, agyOptions.extend({ autoApproval: codexOptions.shape.autoApproval })),
+  preferences: projectSchema.shape.preferences.required().partial({ autoReview: true }),
+})
+export type Config = z.infer<typeof effective>
+export type Stage = keyof Config['checks']
+export const stages = projectSchema.shape.checks.keyof().options
+
+export function checkEffective(value: Config) {
+  const result = effective.safeParse(value)
+  if (!result.success) {
+    const issue = result.error.issues[0]
+    throw Error('配置无效 ' + issue.path.join('.') + ' ' + issue.message)
+  }
+}
 
 export function jsonSchema(local = false) {
   return (

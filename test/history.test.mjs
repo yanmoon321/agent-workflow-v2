@@ -1,3 +1,5 @@
+import { repo } from '../dist/workspace.js'
+import { tempProject } from './fixture.mjs'
 // Accelerated history fixture. Generate records inside a new repository, then
 // read each quarter via a fresh CLI process. No simulated records go to Comet.
 import { test } from 'node:test'
@@ -5,12 +7,10 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 
 test('模拟 52 周的多任务记录，按季度验证跨进程接续、返工计数和报告定位', (t) => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aw-year-')))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }))
+  const root = tempProject(t, 'aw-year-')
   const elsewhere = path.join(root, 'fixture')
   fs.mkdirSync(elsewhere)
   const env = {
@@ -32,7 +32,7 @@ test('模拟 52 周的多任务记录，按季度验证跨进程接续、返工�
   const cli = process.env.AW_CLI ?? path.join(import.meta.dirname, '../dist/cli.js')
   run('git', 'init', '-q', '-b', 'main')
   run(process.execPath, cli, 'init')
-  const data = path.join(elsewhere, '.agent-workflow', 'runtime')
+  const data = repo(elsewhere).state
   const runs = path.join(data, 'runs')
   fs.mkdirSync(runs, { recursive: true })
   const epoch = Date.UTC(2024, 0, 1)
@@ -78,9 +78,12 @@ test('模拟 52 周的多任务记录，按季度验证跨进程接续、返工�
       if (change === 3 && week % 13 === 0) {
         const file = path.join(runs, ids.at(-1) + '.json')
         const job = JSON.parse(fs.readFileSync(file, 'utf8'))
-        const save = status => fs.writeFileSync(file, JSON.stringify({ ...job, status }))
+        const save = (status) => fs.writeFileSync(file, JSON.stringify({ ...job, status }))
         save('review')
-        open = () => { save('closed'); open = undefined }
+        open = () => {
+          save('closed')
+          open = undefined
+        }
       }
     }
     if (week % 13 === 0) {
@@ -89,7 +92,7 @@ test('模拟 52 周的多任务记录，按季度验证跨进程接续、返工�
       assert.equal(state.redispatches, week)
       assert.equal(new Set(state.jobs.map((j) => j.id)).size, state.total)
       assert(state.jobs.every((j) => j.elapsedSeconds === 30))
-      const pending = state.jobs.filter(j => j.status === 'review')
+      const pending = state.jobs.filter((j) => j.status === 'review')
       assert.equal(pending.length, 1)
       const [job] = pending
       assert.equal(fs.readFileSync(job.report, 'utf8'), 'week-' + week + '-3/7')

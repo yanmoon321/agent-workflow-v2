@@ -1,14 +1,13 @@
-import { checkYaml, jsonSchema } from './schema.js'
+import { checkYaml, jsonSchema, type Config } from './schema.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseDocument, isMap, isScalar, stringify } from 'yaml'
-import { file, meta, save, templates, text, type Repo, type Config } from './core.js'
-import { firstDetected } from './providers.js'
+import { file, meta, save, templates, text, type Repo } from './workspace.js'
+import { firstDetected, platformId } from './providers.js'
 
 type Dict = Record<string, any>
 const mapping = (value: unknown): value is Dict =>
   !!value && typeof value === 'object' && !Array.isArray(value)
-export const platformId = (id: string) => (id === 'gpt' ? 'codex' : id)
 export function settingKey(key: string) {
   return key
     .replace(/^(defaults|roles\.[^.]+)\.(?:primary|executor)$/, '$1.platform')
@@ -199,16 +198,24 @@ export function saveProject(root: string, c: Config) {
   checkYaml(c)
   save(dest, render(platformKeys(source), c))
 }
-export function saveLocal(r: Repo, flat: Dict) {
-  const dest = localYaml(r)
+export function localTree(flat: Dict) {
   const tree: Dict = {}
   for (const [key, value] of Object.entries(flat)) {
+    if (key === 'integrations.context' || key === 'integrations.learning') continue
     const parts = key.split('.').map(checked)
+    const group = parts[0] === 'roles' || parts[0] === 'providers'
+    if (parts.length !== (group ? 3 : 2)) throw Error('无效的本机设置 ' + key)
     let item = tree
     for (const token of parts.slice(0, -1)) item = item[token] ??= {}
     item[parts.at(-1)!] = value
   }
   checkYaml(tree, true)
+  return tree
+}
+
+export function saveLocal(r: Repo, flat: Dict) {
+  const dest = localYaml(r)
+  const tree = localTree(flat)
   const schema = file(r.state, 'local.schema.json')
   if (!fs.existsSync(schema) || text(schema) !== jsonSchema(true)) save(schema, jsonSchema(true))
   const source = fs.existsSync(dest)
@@ -235,7 +242,8 @@ export function normalizeProject(r: Repo, input: Dict, legacy = false) {
       if (!Object.hasOwn(entry, 'platform') && Object.hasOwn(entry, key)) entry.platform = entry[key]
       delete entry[key]
     }
-    for (const key of ['platform', 'fallback']) if (entry[key] === 'gpt') entry[key] = 'codex'
+    for (const key of ['platform', 'fallback'])
+      if (typeof entry[key] === 'string') entry[key] = platformId(entry[key])
   }
   for (const [id, options] of Object.entries<Dict>(c.providers)) {
     for (const key of ['model', 'effort']) {
@@ -275,7 +283,7 @@ export function readLocal(r: Repo): Dict {
       if (yaml && mapping(v) && !/^roles\.[^.]+\.(model|effort)$/.test(key)) flatten(v, key + '.')
       else if (mapping(v))
         flat[key] = { platform: platformId(v.platform ?? v.executor ?? v.provider), value: v.value }
-      else flat[key] = /\.(platform|fallback)$/.test(key) && v === 'gpt' ? 'codex' : v
+      else flat[key] = /\.(platform|fallback)$/.test(key) && typeof v === 'string' ? platformId(v) : v
     }
   }
   flatten(obj)

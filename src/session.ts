@@ -1,39 +1,38 @@
+import { config } from './config.js'
+import { workerId, childSession } from './actor.js'
 import { handoffHint } from './handoff.js'
-import { active, jobs, pending as isPending } from './dispatch.js'
-import { hook } from './docs.js'
-import { observed, toolNames, type Host } from './hosts.js'
-import { type Config, type Repo } from './core.js'
+import { active, byStart, displayedStatus, jobs, pending as isPending } from './jobs.js'
+import { hook } from './document-session.js'
+import { launchError } from './native.js'
+import { type Host } from './host-context.js'
+import { launchTools, observed, shells, toolNames } from './hosts.js'
+import { rule } from './docs.js'
+import { locked, type Repo } from './workspace.js'
+import { type Config } from './schema.js'
+import { covers, pendingConflict } from './ownership.js'
+import { sessionKey, shellCommand, toolArguments, writeIntent } from './write-intent.js'
+import { coordinate, coordinationPath } from './authority.js'
+import { rolePolicy } from './roles.js'
 import { detected } from './providers.js'
 
-export const rule =
-  '主会话先判断依赖和派发机会。有可用执行平台时，能独立交付、自测的实现先在项目内写任务书。使用仓库相对路径，例如 agent-workflow run build .agent-workflow/tasks/feature.md --host <当前平台> --wait。' +
-  '多项独立任务先备齐任务书，能并行就同时派发。多份同角色的独立只读任务书用一条命令并行收取，例如 agent-workflow run research a.md b.md --host <当前平台> --wait。同一工作树只能并行只读任务，涉及写入需分开工作树或串行。有依赖时先复验上一步。' +
-  '保持原命令运行，宿主支持时分段等待。每 20 分钟查看运行检查，正常继续，疑似停滞就核对进度和日志。需保留的服务由主会话启动。' +
-  '主会话核对实际改动与证据，复验通过后执行 agent-workflow done <任务编号> 记录结果，再向用户汇报。证据不足先补验或退回。' +
-  '小改、只读咨询、用户指定直做、无可用平台或流程限定身份时直接按要求处理。'
 export const workerRule = '你是执行者，只执行收到的任务书，跳过主会话的接手、接入与派发步骤。'
 export function briefing(r: Repo, c: Config) {
-  const route = c.roles.build?.platform ?? c.defaults.platform
+  const route = rolePolicy(c, 'build').platform
   const available = detected(r.state)
   const current = jobs(r).filter((j) => j.root === r.root && isPending(j))
   const pending = current
+    .sort(byStart)
     .slice(-6)
-    .map((j) => j.id + ' ' + j.role + ' ' + (j.status === 'running' && !active(j) ? 'interrupted' : j.status))
+    .map((j) => j.id + ' ' + j.role + ' ' + displayedStatus(j))
   return [
     r.host ? rule.replaceAll('<当前平台>', r.host) : rule,
-    r.host
-      ? '本会话的 run、retry、config 命令均带 --host ' + r.host + '，临时指定执行平台才用 --platform。'
-      : '',
+    r.host ? 'run、retry、config 带 --host ' + r.host + '，仅临时指定用 --platform。' : '',
     handoffHint(r, c),
-    '阅读 .agent-workflow/WORKFLOW.md。使用 Comet 时遵循官方指引。',
-    '本机执行平台 ' + (available.join(', ') || '未发现') + '。build 执行平台 ' + route + '。',
-    ...(process.platform === 'win32'
-      ? [
-          'Windows 可直接使用 agent-workflow.cmd。先用表明范围和验收的简短任务书启动，不必另查模板或已有分工。',
-        ]
-      : []),
+    '按需读 agent-workflow 技能。Comet 遵循官方技能。',
+    '可用外部 CLI ' + (available.join(', ') || '未发现') + '。build 执行平台 ' + route + '。',
+    ...(process.platform === 'win32' ? ['Windows 命令可用 agent-workflow.cmd。'] : []),
     current.length
-      ? '先查 agent-workflow status --active --json，避免重复派发。最近未结任务 ' + pending.join('，')
+      ? '先查 agent-workflow status --pending --json，避免重复派发。最近未结任务 ' + pending.join('，')
       : '',
   ]
     .filter(Boolean)
@@ -78,35 +77,96 @@ function deny(h: Host, reason: string) {
       }
   }
 }
-export function hostHook(r: Repo, c: Config, h: Host, i: any, legacy = false) {
+function toolName(event: any) {
+  return event.tool_name ?? event.toolName ?? event.toolCall?.name ?? event.tool
+}
+export function hostHook(r: Repo, c: Config | undefined, h: Host, i: any, legacy = false) {
+  // Standard read hooks need no provider discovery. Never skip legacy confirmation or write validation.
+  const settings = () => (c ??= config(r, launchTools(h).includes(toolName(i)) ? h : undefined))
   const ev = String(
     i.hook_event_name ?? i.hookEventName ?? i.eventName ?? i.event ?? i.trigger ?? '',
   ).toLowerCase()
-  const worker =
-    !!process.env.AGENT_WORKFLOW_WORKER ||
-    !!i.agent_id ||
-    !!i.subagent_id ||
-    (i.rootConversationId && i.conversationId && i.rootConversationId !== i.conversationId)
+  if (legacy && (ev === 'pretooluse' || ev === 'beforetool'))
+    i = { ...i, hook_event_name: 'PreToolUse', tool_name: toolName(i), tool_input: toolArguments(i) }
+  const child = childSession(i)
+  const worker = !!workerId() || child
   if (ev === 'sessionstart' || ev === 'agentspawn') {
+    settings()
     if (worker) return context(h, workerRule)
     try {
       observed(r, h)
     } catch {
       /* A read-only checkout can still receive instructions. */
     }
-    const prior = legacy ? (hook(r, c, i) as any)?.hookSpecificOutput?.additionalContext : ''
-    return context(h, [briefing(r, c), prior].filter(Boolean).join('\n'))
+    const prior = legacy ? (hook(r, settings(), i) as any)?.hookSpecificOutput?.additionalContext : ''
+    const key = sessionKey(r, h, i)
+    return context(
+      h,
+      [
+        briefing(r, settings()),
+        '小改用 agent-workflow assess ' + key + ' direct "目标" "预计工作" "理由" 文件...。',
+        prior,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    )
   }
   if (ev === 'pretooluse' || ev === 'beforetool') {
-    const name = i.tool_name ?? i.toolName ?? i.toolCall?.name ?? i.tool
-    if (!worker && toolNames.includes(name)) {
-      const job = jobs(r).find((j) => j.root === r.root && !j.readOnly && active(j))
-      if (job)
-        return deny(
-          h,
-          '本工作树有写入任务 ' + job.id + '。先运行 agent-workflow wait ' + job.id + '，再核对改动。',
-        )
+    const name = toolName(i)
+    if (launchTools(h).includes(name)) {
+      if (worker) return deny(h, '执行者不得递归派发。请向主会话报告依赖。')
+      const reason = launchError(r, settings(), h, i)
+      if (reason) return deny(h, reason)
+      if (!legacy) return {}
+    }
+    const shell = shells.includes(name)
+    if (
+      shell &&
+      worker &&
+      /(?:^|[;&|\r\n])\s*(?:&\s*)?(?:["']?[^\s"']*[\\/])?["']?agent-workflow(?:\.cmd|\.ps1)?["']?\s+(?:run|retry|assess|record|history\s+add|index\s+(?:set|sync|retire|connect-comet)|notes\s+(?:set|--set|--connect))\b/i.test(
+        shellCommand(toolArguments(i)),
+      )
+    )
+      return deny(h, '执行者不得递归派发或替主会话判断规模、维护项目记录。')
+    if (toolNames.includes(name) || shell) {
+      const intent = writeIntent(r, h, i, shell)
+      if (intent.skip) return legacy ? hook(r, settings(), i) : {}
+      settings()
+      const reason = locked(r.state, () => {
+        const history = jobs(r)
+        const running = history.filter((j) => j.root === r.root && active(j))
+        const id = workerId()
+        if (id) {
+          const job = running.find((j) => j.id === id)
+          if (!job) return '执行身份未关联当前工作树中运行的任务。'
+          if (job.readOnly) return '此任务只读，请返回核查结果。'
+          if (!job.owns?.length) return
+          const { paths, external, mixed } = intent
+          if (external || mixed || !paths.length || paths.some((p) => !covers(job.owns!, p)))
+            return '写入超出任务书的文件归属，请向主会话报告依赖。'
+          return
+        }
+        const job = running[0]
+        if (job)
+          return (
+            '本工作树有' +
+            (job.readOnly ? '只读' : '写入') +
+            '任务 ' +
+            job.id +
+            '。先运行 agent-workflow wait ' +
+            job.id +
+            '，再核对改动。'
+          )
+        if (intent.external || (!intent.mixed && intent.paths.length && intent.paths.every(coordinationPath)))
+          return
+        const review = pendingConflict(history, r.root, intent.paths)
+        if (review) return '该范围已有待复验的派发任务 ' + review.id + '。先核对报告，复验或退回。'
+        // Native children keep the host's permissions. Only a coordinator needs assess.
+        if (child) return
+        return coordinate({ ...r, host: h }, intent)
+      })
+      if (reason) return deny(h, reason)
     }
   }
-  return legacy ? hook(r, c, i) : {}
+  return legacy ? hook(r, settings(), i) : {}
 }

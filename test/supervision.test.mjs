@@ -1,3 +1,4 @@
+import { tempProject } from './fixture.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
@@ -6,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
-import { cli as original, git, save, text } from '../dist/core.js'
+import { repo, cli as original, git, save, text } from '../dist/workspace.js'
 import { live } from '../dist/runtime.js'
 
 const cli = process.env.AW_CLI ?? original
@@ -25,19 +26,17 @@ async function until(check, label) {
 // No test clock or test-only flag in the product. Move the dispatcher's clock alone.
 // The CLI, Git repository, pipes, subprocesses, status files and cleanup all run for real.
 function fixture(t) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aw supervision ')))
-  const f = (n) => path.join(dir, n)
-  const root = f('repo')
-  const runs = f('repo/.agent-workflow/runtime/runs')
-  fs.mkdirSync(root)
-  git(root, 'init', '-qb', 'main')
-  const env = { ...process.env, AW_FIXTURE: dir }
-  const launches = []
-  t.after(async () => {
+  const dir = tempProject(t, 'aw supervision ', async () => {
     save(f('finish'), 'yes')
     await Promise.all(launches)
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 })
   })
+  const f = (n) => path.join(dir, n)
+  const root = f('repo')
+  fs.mkdirSync(root)
+  git(root, 'init', '-qb', 'main')
+  const runs = path.join(repo(root).state, 'runs')
+  const env = { ...process.env, AW_FIXTURE: dir }
+  const launches = []
   const aw = (...args) => {
     const p = spawnSync(process.execPath, [cli, ...args], {
       cwd: root,
@@ -254,6 +253,10 @@ test('容量重试前回收上一轮专用临时目录和后台服务，保留�
   const j = await ready('busy')
   const previous = json(f(j.id + '.prior'))
   assert.equal(j.record().attempts, 2)
+  assert.deepEqual(
+    j.record().attemptHistory.map((a) => a.outcome),
+    ['capacity', 'running'],
+  )
   assert.notEqual(j.child.tmp, previous.tmp)
   assert(!fs.existsSync(previous.tmp) && !live(previous.pid))
   j.finish()

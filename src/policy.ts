@@ -1,73 +1,66 @@
 import * as fs from 'node:fs'
-import * as path from 'node:path'
-import {
-  checkSize,
-  type Repo,
-  type Config,
-  file,
-  asset,
-  templates,
-  git,
-  parse,
-  text,
-  meta,
-  save,
-  locked,
-} from './core.js'
+import { checkSize } from './size.js'
+import { parseBrief, type Brief } from './brief.js'
+import { type Repo, file, git, hash, json, text } from './workspace.js'
+import type { Config } from './schema.js'
 
-export function checkTask(r: Repo, c: Config, source: string, strict = false) {
+function head(root: string) {
+  try {
+    return git(root, 'rev-parse', '--verify', 'HEAD')
+  } catch {
+    return 'unborn'
+  }
+}
+export const baseline = (r: Repo, task: string, source = text(file(r.root, task))) =>
+  hash(json([source, head(r.root), git(r.root, 'branch', '--show-current')]))
+
+function references(r: Repo, task: Brief) {
   const visited = new Set<string>()
   const refs: string[] = []
-  function visit(s: string, depth: number) {
-    for (const m of s.matchAll(
-      /^(?:[-*]\s*)?(?:任务书|需求文档|引用|Task|Brief)\s*[:：]\s*[`"']?([^`"'\r\n]+?\.md)[`"']?\s*$/gim,
-    )) {
-      const target = file(r.root, m[1])
+  const parsed: Brief[] = []
+  function visit(brief: Brief, depth: number) {
+    for (const name of brief.links) {
+      const target = file(r.root, name)
       if (visited.has(target)) continue
       if (depth >= 5 || visited.size >= 20 || fs.statSync(target).size > 1_000_000)
         throw Error('任务书引用超出范围')
       visited.add(target)
-      const ref = text(target)
-      refs.push(ref)
-      visit(ref, depth + 1)
+      const raw = text(target)
+      const nested = parseBrief(raw)
+      refs.push(raw)
+      parsed.push(nested)
+      visit(nested, depth + 1)
     }
   }
-  visit(source, 0)
-  checkSize([source, ...refs].join('\n'), c)
-  if (strict && (!source.trim() || /<(?:可观察的完成条件|相对文件路径|[^<>\n]*填写[^<>\n]*)>/.test(source)))
+  visit(task, 0)
+  return { refs, parsed }
+}
+
+export function checkTask(
+  r: Repo,
+  c: Config,
+  source: string,
+  advise?: (message: string) => void,
+  readOnly = false,
+) {
+  const task = parseBrief(source)
+  if (
+    !task.text.trim() ||
+    (!readOnly && /<(?:可观察的完成条件|相对文件路径|[^<>\n]*填写[^<>\n]*)>/.test(task.text)) ||
+    task.text.includes('<可观察的完成条件>')
+  )
     throw Error('请先填写任务书')
-  if (strict && c.preferences.strictEvidence && !/^(?:[-*]\s*)?A\d+[：: ]/im.test(source))
-    throw Error('请在任务书中列出 A 编号验收项')
-  return refs
+  if (c.preferences.strictEvidence && !task.ids.length) throw Error('请在任务书中列出 A 编号验收项')
+  if (readOnly) return { ...task, refs: [] }
+  if (task.exampleOwns && !task.owns.length) throw Error('请在代码示例外明确负责路径')
+  const { refs, parsed } = references(r, task)
+  if (advise || c.guards.maxCriteria || c.guards.maxFiles) {
+    const note = checkSize(task, c, parsed)
+    if (note) advise?.(note)
+  }
+  return { ...task, refs }
 }
-
-export function backlog(r: Repo, [action, ...args]: string[]) {
-  const dst = file(r.root, 'docs/BACKLOG.md')
-  locked(r.state, () => {
-    const old = fs.existsSync(dst) ? text(dst) : text(path.join(templates, 'BACKLOG.md'))
-    if (!action || action === 'list') {
-      console.log(old)
-      return
-    }
-    if (action === 'add' && args.join(' ').trim() && !/[\r\n]/.test(args.join(' '))) {
-      const id = Math.random().toString(36).slice(2, 10)
-      save(dst, old.trimEnd() + '\n- [ ] ' + id + ' ' + args.join(' ') + '\n')
-      console.log(id)
-      return
-    }
-    if (action === 'close' && args.length === 1 && /^[a-z0-9]+$/.test(args[0])) {
-      const next = old
-        .split('\n')
-        .map((l) => (l.startsWith('- [ ] ' + args[0] + ' ') ? l.replace('[ ]', '[x]') : l))
-        .join('\n')
-      if (next === old) throw Error('待办不存在或已关闭')
-      save(dst, next)
-      return
-    }
-    throw Error('backlog list | add <内容> | close <编号>')
-  })
-}
-
-export function practice(r: Repo, cmd: string) {
-  console.log(text(asset(r.root, 'templates/' + cmd.toUpperCase() + '.md')))
+export function checkReferences(r: Repo, source: string, expected: string, config?: Config) {
+  const { refs } = config ? checkTask(r, config, source) : references(r, parseBrief(source))
+  if (hash(json(refs)) !== expected) throw Error('任务引用已变化')
 }

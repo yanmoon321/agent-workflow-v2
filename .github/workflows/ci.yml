@@ -1,0 +1,29 @@
+name: Verify workflow
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        node: ['22.18.0', '24']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - name: Verify offline installation
+        shell: bash
+        run: |
+          package=$(npm pack --ignore-scripts --silent)
+          target="$RUNNER_TEMP/aw-smoke"
+          npm install --prefix "$target" --offline --ignore-scripts --no-audit --no-fund "$PWD/$package"
+          node "$target/node_modules/agent-workflow/dist/cli.js" --version

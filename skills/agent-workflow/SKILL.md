@@ -1,19 +1,23 @@
 ---
 name: agent-workflow
-description: 在已接入 agent-workflow 的项目中，按角色派发可独立验证的开发任务、调整本机 CLI 与模型分工、核验报告，或在新会话中接手任务和撰写交接。普通问答和小改直接处理。
+description: 在已接入 agent-workflow 的项目中安排开发分工、复验外部交付、调整角色和模型、查询项目历史或交接未完成工作。
 ---
 
 # 项目协作
 
-收到任务书的执行者只处理本次任务，按要求返回报告。以下指引供主会话使用。
+<!-- session -->
+主会话按用户完整目标判断。只读直接做，小改先 assess，扩围先复评。大任务按角色派发，禁止拆小绕过或事后补派。任务书写清共享文件归属，独立项能并行就同时派发。
+原生可写或权限未知时，消息单列“任务书：docs/workflow/tasks/名称.md”，非默认角色另列“角色：角色名”。宿主收取结果。外部写入独占工作树。用 agent-workflow run build docs/workflow/tasks/feature.md --host <当前平台> --wait，每 20 分钟查看运行检查。仅外部任务复验通过后执行 agent-workflow done 编号。
+<!-- session -->
 
-先读项目的 `.agent-workflow/WORKFLOW.md`。会话中已有启动提示时复用它。只读接手执行 `agent-workflow status --active --json`。首次获准开发且尚无提示时，按当前平台执行 `agent-workflow ensure --host <平台> --json`。先查看现有工作树和未完成任务，避免重复派发。
+用户指令和项目权限优先。执行者只处理收到的任务书，返回改动、实测、证据和缺口。以下仅供主会话使用。
 
-- 首次初始化后向用户展示实际角色分工、只读状态、执行平台、模型、推理档位和备用平台。告知可直接用自然语言修改，无需用户先配置或确认。
-- run、retry 和 config 命令带上 `--host <当前平台>`。仅在用户明确临时指定执行平台时加 `--platform`。未指定模型时沿用目标 CLI 自身默认值。
-- 保持原派发进程运行。宿主支持分段等待时，每 20 分钟核对运行检查，正常继续，有疑点就看进度和日志。需保留的服务由主会话启动。
-- 多个独立任务先写齐任务书，有条件时并行派发再分别收取报告。同角色的独立只读任务用一条命令并行收取，例如 `agent-workflow run research a.md b.md --host <当前平台> --wait`。同一工作树只允许只读任务并行，写入需独占工作树。存在依赖时按顺序复验。
-- 对能独立实现、自测的工作，先在项目内写简短任务书，列明目标、边界、验收项和证据要求。具备可用执行平台时主动执行 `agent-workflow run build .agent-workflow/tasks/feature.md --host <当前平台> --wait`。根据依赖和当前指引决定是否拆分或复查。
-- 收到报告后核对实际改动、测试输出和验收条件，复验通过后执行 `agent-workflow done 编号`，缺少证据时补验或退回。使用 Comet 时依照官方 Skill 处理流程记录。
-- 用户要改分工时，用 `agent-workflow config show --host <当前平台> --json` 查可用执行平台与来源。按需加 `--models`。例如长期改审查执行平台可用 `agent-workflow config set roles.review.platform <ID>`。未明确要求的模型和档位继承本机 CLI。临时要求仅作用于本次派发。
-- 写交接时执行 `agent-workflow handoff "简短主题"`，按模板补齐现场、决策、证据和下一步，执行 `agent-workflow validate handoff`。交付文档和完整可复制的提示词。接手时用 `agent-workflow handoff` 读取最近提示并核对现场。
+无启动提示时，只读接手用 `agent-workflow status --pending --json`，首次获准开发用 `agent-workflow ensure --host <当前平台> --json`。先接手未结任务。Comet 遵循官方技能与用户验收。
+
+只读当前操作需要的说明。下列命令均用 `agent-workflow`。
+
+- [安排开发](references/dispatch.md) 选择直做、派发或扩围，明确职责和依赖。
+- [复验外部任务](references/verification.md) 查报告、返工、恢复中断或关闭任务。
+- [配置角色和平台](references/configuration.md) 按需核对模型、档位和备用平台。
+- [复用项目知识](references/knowledge.md) 回顾或改关键模块前查 `search`。普通实质需求复验完成后用 `history add` 留档一次，Comet 沿用官方归档。关键入口改变时核对索引。
+- [交接](references/handoff.md) 用户要求交接或接手时使用。

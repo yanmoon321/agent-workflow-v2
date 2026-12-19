@@ -1,6 +1,9 @@
 import { hasConfig, data, templateYaml, normalizeProject } from './yaml-config.js'
 import { providerNames } from './providers.js'
-import { parse, roleDefaults, validateConfig, type Config, type Repo } from './core.js'
+import { validateConfig } from './config.js'
+import { roleDefaults } from './roles.js'
+import { type Config } from './schema.js'
+import { type Repo } from './workspace.js'
 
 export async function setup(r: Repo, args: string[]) {
   const index = args.indexOf('--config')
@@ -12,7 +15,7 @@ export async function setup(r: Repo, args: string[]) {
     if (input || i >= 0) throw Error('已有配置，请直接编辑 .agent-workflow/config.yaml，避免覆盖')
     return
   }
-  const c: Config = parse(templateYaml())
+  const c = data(templateYaml()) as Config
   if (choice === 'multi-role') {
     c.roles.architect = { description: '设计边界与技术方案', readOnly: true }
     c.roles['spec-review'] = { description: '复核需求、计划和验收条件', readOnly: true }

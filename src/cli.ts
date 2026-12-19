@@ -1,21 +1,30 @@
 #!/usr/bin/env node
+import { workerId } from './actor.js'
+import { checkParallel } from './ownership.js'
+import { assess } from './authority.js'
 import { hasConfig } from './yaml-config.js'
 import { latest, prepare } from './handoff.js'
-import { backlog, checkTask, practice } from './policy.js'
-import { transition, overview } from './dispatch.js'
-import { guide, cometVersion, cometBin, official } from './comet.js'
+import { checkTask } from './policy.js'
+import { outstanding } from './jobs.js'
+import { status, overview } from './job-query.js'
+import { transition } from './lifecycle.js'
+import { guide, official } from './comet.js'
 import { settings } from './settings.js'
-import { adapter, builtin } from './providers.js'
+import { doctor } from './doctor.js'
 import { setup } from './setup.js'
 import * as fs from 'node:fs'
-import { spawnSync } from 'node:child_process'
-import { type Repo, repo, roleReadOnly, config, file, meta, text, asset, type Stage } from './core.js'
-import { hostArg, hostStatus } from './hosts.js'
+import { type Repo, repo, file, text } from './workspace.js'
+import { config } from './config.js'
+import { type Stage } from './schema.js'
+import { hostArg } from './host-context.js'
+import { hostStatus } from './hosts.js'
 import { briefing, hostHook } from './session.js'
-import { ensureHost } from './install.js'
-import { handoffPrompt, notes, validate } from './docs.js'
-import { check, install, worktree } from './install.js'
-import { status, worker, inspectJob, run, executable } from './dispatch.js'
+import { backlog, templateNames, template, handoffPrompt, validate } from './docs.js'
+import { install, ensureHost } from './install.js'
+import { check, worktree } from './git-workflow.js'
+import { run } from './dispatch.js'
+import { worker } from './execution.js'
+import { inspectJob } from './monitor.js'
 
 const [action, ...args] = process.argv.slice(2)
 async function main() {
@@ -25,16 +34,18 @@ async function main() {
     )
   if (!action || ['help', '-h', '--help'].includes(action)) {
     console.log(
-      'guide [主题] | memory / knowledge <官方子命令> | comet <官方命令及参数>\n' +
+      'comet-guide [主题] | memory / knowledge <官方子命令> | comet <官方命令及参数>\n' +
         'agent-workflow init [--host ID] [--preset multi-role] [--config <YAML|JSON>] [--full] [--git-hooks] [--codex-hooks] [--comet [-- <comet init 参数>]] | update | uninstall | doctor | ensure [--host ID] [--json]\n' +
-        'config show [--host ID] [--json] [--models [ID]] | set <键> <值> | unset <键> | role <名> <职责> [--readonly] | platform [名称] <JSON>\nhandoff [极短主题] | template TASK|HANDOFF|GUIDE | worktree <新分支> <路径> [起点] | status [--active] [--host ID] [--recent N] [--json] | run <角色> <任务书> [其他独立只读任务书...] [--readonly] [--host ID] [--platform ID] [--model ID] [--for <实现编号>] [--wait] [--require-review] [--dry-run]\n' +
-        'wait <ID> | done <ID> [证据] [--json] | accept <ID> --confirm | reject/close <ID> <原因> | cancel <ID> --confirm | retry <ID>\nbacklog list/add/close | reflect | correct | no-prose | notes [模块|--changed] | validate guide|handoff [文件] | check-task <任务书> | check <Git 钩子名>',
+        'config show [--host ID] [--json] [--models [ID]] | set <键> <值> | unset <键> | role <名> <职责> [--readonly] | platform [名称] <JSON>\nhandoff [极短主题] | template ' +
+        templateNames.join('|') +
+        ' | worktree <新分支> <路径> [起点] | status [--pending] [--host ID] [--recent N] [--json] (pending 含待复验与失败) | run <角色> <任务书> [其他独立任务书...] [--readonly] [--host ID] [--platform ID] [--model ID] [--for <实现编号>] [--wait] [--require-review] [--dry-run]\n' +
+        'wait <ID> | done <ID> [证据] [--json] | reject/close <ID> <原因> | cancel <ID> --confirm | retry <ID>\nbacklog list/add/close | reflect | correct | no-prose (输出模板) | search [--comet] 路径或关键词 | history [主题] [--text] [--page N] | history add 模块主题 改动与原因 验证与缺口\nindex set 模块 [完整代码路径...] [--name 名称] [--entry 功能键[=显示名] 文件#符号] [--test 测试路径] [--ref 文档] [--drop 功能] | index retire 模块 | index sync | index affected | index connect-comet\nnotes [模块] | notes set 模块 键 经验或--drop [代码路径...] | validate guide|handoff [项目文档] | assess <会话编号> direct|extend <目标> <工作> <理由> <文件...> | check-task <任务书> | check-task --parallel --group 路径... --group 路径... | check <Git 钩子名>',
     )
     return
   }
   if (action === 'comet') return official(args)
   if (action === 'memory' || action === 'knowledge') return official([action, ...args])
-  if (action === 'guide') return guide(args)
+  if (action === 'comet-guide' || action === 'guide') return guide(args)
   if (action === 'hook') {
     const h = hostArg(args, false)
     const event = JSON.parse(
@@ -50,7 +61,8 @@ async function main() {
       console.log('{}')
       return
     }
-    const out = hostHook(r, config(r), h ?? 'codex', event, !h)
+    const host = h ?? 'codex'
+    const out = hostHook(r, undefined, host, event, !h)
     if (h === 'kiro' && typeof out !== 'string' && 'block' in out) {
       console.error(out.block)
       process.exitCode = 2
@@ -72,29 +84,12 @@ async function main() {
     if (initComet && result !== 'deferred') return official(['init', ...cometArgs])
     return
   }
+  if (action === 'assess') return assess(r, args)
   if (action === 'config') return settings(r, args)
   if (action === '_worker') return worker(r, args[0])
-  if (action === 'template') {
-    const key = args[0]?.toUpperCase()
-    if (
-      !key ||
-      ![
-        'TASK',
-        'HANDOFF',
-        'GUIDE',
-        'DESIGN',
-        'NOTE',
-        'REVIEW',
-        'RETRO',
-        'REFLECT',
-        'CORRECT',
-        'NO-PROSE',
-      ].includes(key)
-    )
-      throw Error('请指定模板名称')
-    return console.log(text(asset(r.root, 'templates/' + key + '.md')))
-  }
+  if (action === 'template') return console.log(template(r, args[0]))
   if (action === 'ensure' || action === 'status') {
+    if (action === 'status') for (const i of args.keys()) if (args[i] === '--active') args[i] = '--pending'
     const ensure = action === 'ensure'
     const h = hostArg(args)
     r.host = h
@@ -102,8 +97,8 @@ async function main() {
     if (ensure && args.some((a) => a !== '--json'))
       throw Error('用法 agent-workflow ensure [--host ID] [--json]')
     if (ensure) {
-      if (process.env.AGENT_WORKFLOW_WORKER) throw Error('执行者不管理项目接入')
-      args.push('--active')
+      if (workerId()) throw Error('执行者不管理项目接入')
+      args.push('--pending')
       extra.instructions = briefing(r, config(r))
     }
     if (h || ensure) {
@@ -117,13 +112,19 @@ async function main() {
         if (ensure) console.log(extra.instructions)
       }
     }
-    if (!args.some((v) => ['--json', '--active', '--recent'].includes(v))) status(r, config(r))
+    if (!args.some((v) => ['--json', '--pending', '--recent'].includes(v))) status(r, config(r))
     return overview(r, args.includes('--json'), args, extra)
   }
   if (action === 'wait') return inspectJob(r, args[0])
   const c = config(r)
+  if (['history', 'search', 'notes', 'index', 'recall', 'record'].includes(action)) {
+    const { projectKnowledge } = await import('./knowledge.js')
+    return projectKnowledge(r, c, action, args)
+  }
   if (action === 'handoff') {
     if (args.length) {
+      const job = outstanding(r)
+      if (job) console.warn('任务 ' + job.id + ' 尚未收尾。写入交接文档会影响工作区快照，请核对后再复验。')
       const p = prepare(r, c, args.join(' '))
       console.log(p.target)
       console.log(
@@ -139,127 +140,14 @@ async function main() {
     }
     return
   }
-  if (['done', 'accept', 'reject', 'retry', 'close', 'cancel'].includes(action)) {
+  if (['done', 'reject', 'retry', 'close', 'cancel'].includes(action)) {
     return transition(r, c, action, args[0], args.slice(1))
   }
-  if (['reflect', 'correct', 'no-prose'].includes(action)) return practice(r, action)
+  if (['reflect', 'correct', 'no-prose'].includes(action)) return console.log(template(r, action))
   if (action === 'backlog') return backlog(r, args)
   switch (action) {
-    case 'doctor': {
-      console.log('agy 写入模式', c.providers.agy.mode)
-      console.log(
-        'Git:',
-        r.root,
-        '\nNode:',
-        process.version,
-        '\n默认平台:',
-        c.defaults.platform,
-        '备用:',
-        c.defaults.fallback ?? '关闭',
-      )
-      const issues: string[] = []
-      const enabled = new Set([
-        c.defaults.platform,
-        c.defaults.fallback,
-        ...Object.values(c.roles).flatMap((x) => [x.platform, x.fallback]),
-      ])
-      for (const p of enabled) {
-        if (!p) continue
-        if (p === 'auto') {
-          console.log('未检测到外部执行平台，主会话可直接处理任务')
-          continue
-        }
-        let cmd: string[]
-        try {
-          cmd = executable(p, r.state)
-          if (!builtin(p)) {
-            const spec = adapter(r.state, p)
-            console.log(p, spec.executable)
-            if (
-              !spec.readOnlyArgs &&
-              Object.entries(c.roles).some(
-                ([name, x]) => (x.platform ?? c.defaults.platform) === p && roleReadOnly(name, x),
-              )
-            )
-              issues.push(p + ' 缺少 readOnlyArgs')
-            continue
-          }
-        } catch (e) {
-          issues.push((e as Error).message)
-          continue
-        }
-        const [exe, ...extra] = cmd
-        const result = spawnSync(exe, [...extra, '--version'], {
-          encoding: 'utf8',
-          timeout: 8000,
-          windowsHide: true,
-        })
-        if (result.status !== 0) issues.push('无法读取版本 ' + p)
-        console.log(
-          p,
-          '按角色设置或沿用 CLI 默认模型',
-          result.status === 0 ? result.stdout.trim().split('\n')[0] : 'CLI 不可用',
-        )
-      }
-      const found = spawnSync(process.platform === 'win32' ? 'where.exe' : 'which', ['agent-workflow'], {
-        windowsHide: true,
-        encoding: 'utf8',
-      })
-      console.log(
-        '命令入口:',
-        found.status === 0 ? '已找到' : '当前 PATH 未找到 agent-workflow，使用钩子需配置 PATH',
-      )
-      const hooks = file(r.root, '.codex/hooks.json')
-      console.log(
-        'Codex Hooks:',
-        fs.existsSync(hooks) && text(hooks).includes('agent-workflow hook')
-          ? '已配置，信任状态请用 /hooks 核实'
-          : '未配置',
-      )
-      const hasHooks = fs.existsSync(hooks) && text(hooks).includes('agent-workflow hook')
-      if (hasHooks && found.status !== 0) issues.push('请确认 CLI 位于 Hook 进程的 PATH')
-      const actual = fs.existsSync(hooks) ? JSON.parse(text(hooks)).hooks : {}
-      if (hasHooks)
-        for (const name of [
-          'PreToolUse',
-          'PreCompact',
-          'UserPromptSubmit',
-          'SessionStart',
-          'Stop',
-          'SubagentStart',
-        ]) {
-          if (
-            !actual?.[name]?.some((x: any) => x.hooks?.some((v: any) => v.command === 'agent-workflow hook'))
-          )
-            issues.push('缺少 Hook ' + name)
-        }
-      for (const tool of c.preferences.confirmTools) {
-        if (
-          !actual?.PreToolUse?.some(
-            (g: any) =>
-              g.hooks?.some((h: any) => h.command === 'agent-workflow hook') &&
-              (!g.matcher || new RegExp(g.matcher).test(tool)),
-          )
-        )
-          issues.push('请执行 update --codex-hooks 以注册工具 ' + tool)
-      }
-      console.log('Comet CLI ' + cometVersion, cometBin)
-      for (const [stage, commands] of Object.entries(c.checks)) {
-        for (const [exe] of commands ?? []) {
-          if (
-            spawnSync(process.platform === 'win32' ? 'where.exe' : 'which', [exe], {
-              cwd: r.root,
-              windowsHide: true,
-            }).status !== 0 &&
-            !fs.existsSync(exe)
-          )
-            issues.push(stage + ' 找不到命令 ' + exe)
-        }
-      }
-      for (const issue of issues) console.warn(issue)
-      if (issues.length) process.exitCode = 1
-      return
-    }
+    case 'doctor':
+      return doctor(r, c)
     case 'worktree':
       return worktree(
         r,
@@ -271,7 +159,9 @@ async function main() {
     case 'run':
       return run(r, c, args[0], args[1], args.slice(2))
     case 'check-task':
-      checkTask(r, c, text(file(r.root, args[0])), true)
+      if (args[0] === '--parallel') return checkParallel(r, args.slice(1))
+      if (args.length !== 1) throw Error('check-task 每次检查一份任务书。并行分工只传分组路径。')
+      checkTask(r, c, text(file(r.root, args[0])), console.warn)
       return
     case 'check':
       return check(
@@ -282,8 +172,6 @@ async function main() {
           ? fs.readFileSync(0, 'utf8')
           : '',
       )
-    case 'notes':
-      return notes(r, c, args[0])
     case 'validate': {
       const kind = args[0] as 'guide' | 'handoff'
       const target = args[1] || (kind === 'handoff' ? latest(r, c) : c.documents[kind])

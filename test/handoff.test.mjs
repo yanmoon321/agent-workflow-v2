@@ -1,15 +1,16 @@
+import { tempProject } from './fixture.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { cli, config, git, json, repo, save, text } from '../dist/core.js'
+import { cli, git, json, repo, save, text } from '../dist/workspace.js'
+import { config } from '../dist/config.js'
 import { latest, prepare } from '../dist/handoff.js'
-import { hook, validate } from '../dist/docs.js'
+import { hook } from '../dist/document-session.js'
+import { validate } from '../dist/docs.js'
 function fixture(t) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'handoff-')))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 4 }))
+  const root = tempProject(t, 'handoff-')
   git(root, 'init', '-b', 'main')
   const f = (n) => path.join(root, n)
   const run = (...args) => {
@@ -29,7 +30,7 @@ test('交接按本地分钟分档，重名保留两份，Comet 根目录可跟�
   const { r, c, f } = fixture(t)
   const date = new Date(2026, 11, 18, 8, 7)
   const first = prepare(r, c, '订单去重', date)
-  assert.equal(first.target, 'docs/handoff/HANDOFF_20261218_0807_订单去重.md')
+  assert.equal(first.target, 'docs/workflow/handoff/HANDOFF_20261218_0807_订单去重.md')
   save(f(first.target), 'preserve')
   const next = prepare(r, c, '订单去重', date)
   assert.match(next.target, /_2\.md$/)
@@ -71,4 +72,29 @@ test('新会话可直接读取提示词，文档未填写或缺少提示词时�
   assert.ok(run('handoff').includes('请接手'))
   save(f(target), complete.split('## 新会话提示词')[0])
   assert.ok(validate(r, 'handoff', target).includes('新会话提示词'))
+})
+
+test('带有有效待复查快照时交接命令明确提示，保留用户指定的输出契约', async (t) => {
+  const { snapshot } = await import('../dist/runtime.js')
+  const { put } = await import('../dist/jobs.js')
+  const { r } = fixture(t)
+  const id = '12345678-1234-1234-1234-123456789abc'
+  put(r, {
+    id,
+    status: 'review',
+    role: 'build',
+    root: r.root,
+    snapshot: snapshot(r),
+    revision: 'v',
+    readOnly: false,
+  })
+  const out = spawnSync(process.execPath, [cli, 'handoff', '进度'], {
+    cwd: r.root,
+    encoding: 'utf8',
+    windowsHide: true,
+  })
+  assert.equal(out.status, 0, out.stderr)
+  assert.match(out.stdout, /HANDOFF_/)
+  assert.match(out.stderr, /快照/)
+  assert.ok(out.stderr.includes(id))
 })

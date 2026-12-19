@@ -48,12 +48,15 @@ providers: {}
 
 documents:
   handoff: auto           # 自动按时间分档，指定 .md 文件时使用固定位置
-  # handoffDir: docs/handoff
+  # handoffDir: docs/workflow/handoff
   guide: docs/GUIDE.md
   noteBudgetKiB: 20
 
-# 可选检查，默认不强制用户指定原生子代理模型。
+# maxCriteria 与 maxFiles 是复评阈值，不限制最终交付数量。
+# 任务书默认达到 8 个验收编号或 10 个范围条目只提醒。显式数值要求说明，null 关闭。直做复评仍按阈值执行。
 guards:
+  # maxCriteria: 8
+  # maxFiles: 10
   requireModel: false
 
 # 仅在主动安装 Git 钩子后调用，命令用参数数组表示。
@@ -76,4 +79,3 @@ preferences:
   stallMinutes: null
   confirmTools: []
   excludeDelivery: []
-  autoReview: false
