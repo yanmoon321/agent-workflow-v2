@@ -352,11 +352,11 @@ test('旧 Codex 可选钩子升级后保持单份，写入拦截与现有确认�
 
 test('旧 Codex 钩子同样识别子会话和驼峰工具字段', (t) => {
   const { aw, call } = project(t)
-  aw('init','--codex-hooks')
+  aw('init', '--codex-hooks')
   const invoke = (event) => JSON.parse(call(['hook'], JSON.stringify(event)))
   const native = { hookEventName: 'PreToolUse', toolName: 'spawn_agent', tool_input: {} }
   assert.equal(invoke(native).hookSpecificOutput?.permissionDecision, 'deny')
-  assert.deepEqual(invoke({hook_event_name:'PreCompact', session_id:'a', subagent_id:'b'}), {})
+  assert.deepEqual(invoke({ hook_event_name: 'PreCompact', session_id: 'a', subagent_id: 'b' }), {})
 })
 
 test('卸载预检保留损坏的宿主、清单与项目文件，修好后可重试', (t) => {
@@ -376,4 +376,43 @@ test('卸载预检保留损坏的宿主、清单与项目文件，修好后可�
   aw('uninstall')
   assert.ok(!fs.existsSync(manifest))
   assert.ok(!fs.existsSync(hooks))
+})
+
+test('OpenCode 写入前遇到钩子异常会明确报错，读操作仍可继续', async (t) => {
+  const { root, f, aw } = project(t)
+  aw('init', '--host', 'opencode')
+  const file = f('.opencode/plugins/agent-workflow.js')
+  const body = text(file)
+    .replace("import { Plugin } from '@opencode/plugin'", 'const Plugin={define:x=>x}')
+    .replace(
+      "import { spawnSync } from 'node:child_process'",
+      'const spawnSync=() => globalThis.opencodeResult',
+    )
+  globalThis.opencodeResult = { status: 1, stderr: 'secret' }
+  t.after(() => delete globalThis.opencodeResult)
+  const api = {}
+  const bus = {
+    hook: (k, fn) => {
+      api[k] = fn
+    },
+  }
+  const plugin = (await import('data:text/javascript;base64,' + Buffer.from(body).toString('base64'))).default
+  await plugin.setup({ session: bus, tool: bus, location: { directory: root } })
+  api['execute.before']({ tool: 'read' })
+  assert.throws(
+    () => api['execute.before']({ tool: 'write' }),
+    (e) => /agent-workflow/.test(e.message) && !e.message.includes('secret'),
+  )
+  const event = { system: [], sessionID: 'abc' }
+  api.context(event)
+  assert.match(event.system[0].text, /agent-workflow/)
+  globalThis.opencodeResult = { status: 0, stdout: 'invalid' }
+  assert.throws(() => api['execute.before']({ tool: 'edit' }), /agent-workflow/)
+  globalThis.opencodeResult = { status: 0, stdout: JSON.stringify({ context: 'recovered' }) }
+  api.context(event)
+  assert.equal(event.system.at(-1).text, 'recovered')
+  const custom = text(file) + '\n// customized\n'
+  save(file, custom)
+  aw('update')
+  assert.equal(text(file), custom)
 })

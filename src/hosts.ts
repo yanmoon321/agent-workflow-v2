@@ -177,8 +177,9 @@ function read(r: Repo, h: Host) {
 }
 // Confirmation and document hooks are installed only by --codex-hooks.
 function legacyGroups(hooks: any, event: string) {
-  return (hooks?.[event] ?? []).filter((g: any) => g.enabled !== false &&
-    g.hooks?.some((a: any) => a.command === cmd && a.enabled !== false))
+  return (hooks?.[event] ?? []).filter(
+    (g: any) => g.enabled !== false && g.hooks?.some((a: any) => a.command === cmd && a.enabled !== false),
+  )
 }
 
 export function codexDiagnostics(r: Repo, confirmTools: string[]) {
@@ -189,8 +190,7 @@ export function codexDiagnostics(r: Repo, confirmTools: string[]) {
   const { group: hooks } = read(r, 'codex')
   const extended = plan.codex || events.some((name) => legacyGroups(hooks, name).length)
   if (extended)
-    for (const name of events)
-      if (!legacyGroups(hooks, name).length) issues.push('缺少 Hook ' + name)
+    for (const name of events) if (!legacyGroups(hooks, name).length) issues.push('缺少 Hook ' + name)
   if (status.state === 'disabled' || status.state === 'customized')
     issues.push('请核对 Codex 钩子 ' + status.state)
   for (const tool of confirmTools)
@@ -217,10 +217,7 @@ export function hostStatus(r: Repo, h: Host) {
         )
       )
         state = 'disabled'
-      if (
-        state !== 'disabled' &&
-        ['SessionStart', 'PreToolUse'].every((k) => legacyGroups(hooks, k).length)
-      )
+      if (state !== 'disabled' && ['SessionStart', 'PreToolUse'].every((k) => legacyGroups(hooks, k).length))
         state = 'installed'
     }
     if (state === 'missing' && (plan.hosts?.[h] || (h === 'codex' && plan.codex))) state = 'customized'
@@ -249,7 +246,11 @@ export function syncHost(r: Repo, h: Host, plan: Plan, remove = false) {
     const former =
       h === 'kiro'
         ? [hash(json({ version: 'v1', hooks: pair(h, oldMatcher) }))]
-        : [oldOpenCode, 'c01ab679249bf182645092038091cdaba4f6d84cb58fa42bdb0e634ab348ce76']
+        : [
+            oldOpenCode,
+            '2567beb9aa7abc5137d38141802dfd197175dd93935ad0ddee00bed32253f585',
+            'c01ab679249bf182645092038091cdaba4f6d84cb58fa42bdb0e634ab348ce76',
+          ]
     if (fs.existsSync(old) && former.includes(hash(text(old).replace(/\r\n/g, '\n')))) {
       if (remove) fs.unlinkSync(old)
       else save(old, dedicated(h)!)
