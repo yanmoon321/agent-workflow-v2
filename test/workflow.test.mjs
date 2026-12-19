@@ -115,6 +115,8 @@ test('通用内置派发须引用正式任务书，保留不可拆分说明并�
   const ref = '.agent-workflow/tasks/dev.md'
   const message = '任务书：' + ref
   save(path.join(r.root, ref), task)
+  assert.deepEqual(pre('spawn_agent', { message }), {})
+  c.guards.maxCriteria = 8
   assert.match(pre('spawn_agent', { message }).hookSpecificOutput.permissionDecisionReason, /复核分工/)
   save(path.join(r.root, ref), task + '\n不可拆分：同一事务')
   assert.deepEqual(pre('spawn_agent', { message }), {})

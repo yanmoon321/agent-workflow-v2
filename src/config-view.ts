@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { thresholds } from './size.js'
+import { thresholds, taskSizePolicy } from './size.js'
 import { readProject, readLocal, projectYaml, localYaml, hasYaml, projectJson } from './yaml-config.js'
 import { type Repo, asset, json } from './workspace.js'
 import { resolveConfig } from './config.js'
@@ -118,6 +118,7 @@ export async function showConfig(r: Repo, asJson: boolean, queryModels: boolean,
     }
   })
   const capabilities = available.map((p) => describe(p, r.state))
+  const sizeChecks = taskSizePolicy(c.guards)
   if (asJson)
     console.log(
       json({
@@ -130,6 +131,7 @@ export async function showConfig(r: Repo, asJson: boolean, queryModels: boolean,
         capabilities,
         discovery,
         guards: { ...thresholds, ...c.guards },
+        taskSizePolicy: sizeChecks,
         defaults: c.defaults,
         preferences: c.preferences,
         providers: c.providers,
@@ -164,7 +166,7 @@ export async function showConfig(r: Repo, asJson: boolean, queryModels: boolean,
     )
     for (const [id, d] of Object.entries(discovery ?? {}))
       console.log(id, d.source, d.model ?? '平台默认', d.effort ?? '', d.models.map((m) => m.id).join(', '))
-    console.log('派发检查', { ...thresholds, ...c.guards })
+    console.log('派发检查', { ...thresholds, ...c.guards }, sizeChecks)
     console.log(
       'Codex 写入自动审批',
       c.providers.codex.autoApproval,

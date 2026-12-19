@@ -38,18 +38,20 @@ function references(r: Repo, source: string) {
   return refs
 }
 
-export function checkTask(r: Repo, c: Config, source: string, strict = false) {
-  const refs = references(r, source)
-  // A forwarded prompt can cite a whole project brief. Check inherited scope on concrete work orders.
-  checkSize(source, c, strict || c.guards.maxCriteria || c.guards.maxFiles ? refs : [])
-  if (strict && (!source.trim() || /<(?:可观察的完成条件|相对文件路径|[^<>\n]*填写[^<>\n]*)>/.test(source)))
+export function checkTask(r: Repo, c: Config, source: string, advise?: (message: string) => void) {
+  if (!source.trim() || /<(?:可观察的完成条件|相对文件路径|[^<>\n]*填写[^<>\n]*)>/.test(source))
     throw Error('请先填写任务书')
-  if (strict && c.preferences.strictEvidence && !criteria(source).length)
+  if (c.preferences.strictEvidence && !criteria(source).length)
     throw Error('请在任务书中列出 A 编号验收项')
+  const refs = references(r, source)
+  if (advise || c.guards.maxCriteria || c.guards.maxFiles) {
+    const note = checkSize(source, c, refs)
+    if (note) advise?.(note)
+  }
   return refs
 }
 
 export function checkReferences(r: Repo, source: string, expected: string, config?: Config) {
-  const refs = config ? checkTask(r, config, source, true) : references(r, source)
+  const refs = config ? checkTask(r, config, source) : references(r, source)
   if (hash(json(refs)) !== expected) throw Error('任务引用已变化')
 }

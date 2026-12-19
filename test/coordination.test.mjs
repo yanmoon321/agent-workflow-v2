@@ -281,7 +281,7 @@ test('单行权限修改与同组件多次样式修改、补丁混写、跨文�
   )
   assert.match(json(invoke('Edit', policy, 'next')), /extend/)
 })
-test('实际任务书识别行内验收项、修改清单、引用，强制拆分说明，保留只读与显式配置', (t) => {
+test('实际任务书识别行内验收项、修改清单、引用，默认提醒，保留只读与显式配置', (t) => {
   const { f, call, aw } = fixture(t)
   const big = Array.from({ length: 8 }, (_, i) => 'A' + (i + 1)).join('、')
   const scope =
@@ -292,10 +292,23 @@ test('实际任务书识别行内验收项、修改清单、引用，强制拆�
   const plain = '## 范围\n' + Array.from({ length: 10 }, (_, i) => '- src/a' + i + '.ts').join('\n')
   for (const source of [big, scope, plain, scope + '\n拆分：<方案>', '引用：brief.md']) {
     save(f('task.md'), source)
-    assert.match(call(dry).stderr, /复核分工/)
-    assert.match(call(['check-task', 'task.md']).stderr, /复核分工/)
+    for(const args of [dry,['check-task','task.md']]) {
+      const result=call(args)
+      assert.equal(result.status,0,result.stderr)
+      assert.match(result.stderr,/复核分工/)
+      if (args===dry) assert.ok(JSON.parse(result.stdout).command)
+    }
   }
+  const policy=()=>JSON.parse(aw('config','show','--json')).taskSizePolicy
+  assert.deepEqual(policy(),{maxCriteria:'advisory', maxFiles:'advisory'})
+  aw('config','set','guards.maxCriteria','8')
+  assert.match(call(dry).stderr,/显式阈值/)
+  assert.notEqual(call(['check-task','task.md']).status,0)
   aw('run', 'review', 'task.md', '--dry-run')
+  save(f('task.md'),plain)
+  aw(...dry)
+  aw('config','set','guards.maxFiles','10')
+  assert.notEqual(call(dry).status,0)
   save(f('task.md'), big + '\n拆分：只做底座，页面组独立交付')
   aw(...dry)
   save(f('task.md'), scope + '\n不可拆分：共享声明和定义需要同步改名')
@@ -304,6 +317,7 @@ test('实际任务书识别行内验收项、修改清单、引用，强制拆�
   save(f('task.md'), big)
   aw(...dry)
   aw('config', 'set', 'guards.maxFiles', 'null')
+  assert.deepEqual(policy(),{maxCriteria:'required', maxFiles:'off'})
   save(f('task.md'), plain)
   aw(...dry)
 })

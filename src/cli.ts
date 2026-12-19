@@ -156,7 +156,7 @@ async function main() {
     case 'check-task':
       if (args[0] === '--parallel') return checkParallel(r, args.slice(1))
       if (args.length !== 1) throw Error('check-task 每次检查一份任务书。并行分工只传分组路径。')
-      checkTask(r, c, text(file(r.root, args[0])), true)
+      checkTask(r, c, text(file(r.root, args[0])), console.warn)
       return
     case 'check':
       return check(

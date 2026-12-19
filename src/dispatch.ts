@@ -79,7 +79,7 @@ function planJob(
   if (!content.trim() || content.includes('<可观察的完成条件>')) throw Error('请先填写任务书 ' + task)
   const ids = criteria(content)
   if (c.preferences.strictEvidence && !ids.length) throw Error('请填写 A 编号验收项 ' + task)
-  const refs = readOnly ? [] : checkTask(r, c, content, true)
+  const refs = readOnly ? [] : checkTask(r, c, content, (note) => console.warn(task, note))
   if (parent) {
     assertCurrent(r, parent)
     if (role === 'review' && c.preferences.crossReview.includes(parent.role)) {

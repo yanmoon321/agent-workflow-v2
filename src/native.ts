@@ -57,7 +57,7 @@ function verify(r: Repo, c: Config, host: Host, spec: any) {
     throw Error(hint)
   const target = file(r.root, rel)
   if (!fs.statSync(target, { throwIfNoEntry: false })?.isFile()) throw Error('未找到任务书 ' + rel)
-  checkTask(r, c, text(target), true)
+  checkTask(r, c, text(target))
 }
 
 export function launchError(r: Repo, c: Config, host: Host, event: any): string | undefined {

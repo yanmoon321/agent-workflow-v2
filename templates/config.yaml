@@ -52,7 +52,7 @@ documents:
   guide: docs/GUIDE.md
   noteBudgetKiB: 20
 
-# 大任务默认从 8 个验收编号或 10 个范围条目开始检查拆分。各项可单独调整，null 关闭。
+# 任务书默认达到 8 个验收编号或 10 个范围条目只提醒。显式数值要求说明，null 关闭。直做复评仍按阈值执行。
 guards:
   # maxCriteria: 8
   # maxFiles: 10

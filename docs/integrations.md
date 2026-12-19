@@ -89,7 +89,7 @@ roles:
 
 主会话负责写任务书。可写或权限未知的工具必须在启动消息单独一行引用 `任务书：.agent-workflow/tasks/名称.md`。角色默认 build，非默认角色在消息另起一行给出 `角色：角色名`，由启动 Hook 核对声明的角色。不能从自然语言自动认定角色。只读前缀、角色描述或自称只读都不能让通用工具免检。轻量调研仅对 Agy 内置 research 和 Claude 内置 Explore、Plan 支持内联简短指令。自定义覆盖、权限不明时请用正式任务书。权限由宿主执行。
 
-Agy、Codex、Claude 的项目 Hook 按启动工具名检查当前调用。其他宿主或未触发 Hook 时由主会话调用单份 `check-task`。没有内置派发状态表。内置子代理的结果由主会话通过宿主收取、复验；下文的进程编号、等待与回收适用于外部 CLI。
+Agy、Codex、Claude 的项目 Hook 按启动工具名检查当前调用。可选用 `check-task` 独立校验一份任务书。没有内置派发状态表。内置子代理的结果由主会话通过宿主收取、复验；下文的进程编号、等待与回收适用于外部 CLI。
 
 可选命令 `agent-workflow check-task --parallel --group src/a test/a --group src/b` 只比较传入的路径是否同名或相互包含。它不参与原生派发，也不记录任务。同工作区原生写入须有清晰的独立分工，混用外部写入时分开工作树或串行。
 
@@ -111,7 +111,7 @@ agent-workflow config role database "核查迁移和回滚" --readonly
 
 示例中的平台和模型需替换为本机可用值。配置了跨平台复查的项目需要给实际审查角色选择其他平台。可在共享配置的 preferences.crossReview 和 independentReview 填入受约束的实现角色名，分别要求关联其他平台的 review 和独立 final。默认无需第二个执行平台。
 
-写入任务默认在 8 个不同验收编号或 10 个范围条目时复核分工，允许超过。范围清单可用反引号引用路径，也可在列表中逐行列出文件。派发和 check-task 会合并统计任务书及其 Markdown 引用，拆分说明须在本份任务书中。只读派发跳过。举例见[主动派发](../templates/WORKFLOW.md#主动派发)。
+外部写入和 check-task 默认在 8 个不同验收编号或 10 个范围条目时提醒，可直接继续。原生启动不为默认数量阻塞。显式设置某一项阈值后，达到该项时必须在任务书说明分工或不可拆分的理由。范围清单可用反引号引用路径，也可在列表中逐行列出文件。派发和 check-task 会合并统计任务书及其 Markdown 引用，拆分说明须在本份任务书中。只读派发跳过。举例见[主动派发](../templates/WORKFLOW.md#主动派发)。
 
 需要调整时让主会话设置 `guards.maxCriteria` 或 `guards.maxFiles`，例如 `agent-workflow config set guards.maxFiles 15`。设为 `null` 单独关闭，`config unset` 恢复项目配置。上下文检查 `guards.subagentContextTokens` 默认关闭，依赖宿主提供 token 计数。
 
