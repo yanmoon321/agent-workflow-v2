@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 
 // Every test file owns an isolated, out-of-tree data root, including CLI children.
 const original = process.env.AGENT_WORKFLOW_DATA_DIR
-const state = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), 'aw-data-')))
+// Windows runners can expose TEMP through an 8.3 alias. Use the same long paths as Git.
+const state = fs.realpathSync.native(fs.mkdtempSync(path.join(tmpdir(), 'aw-data-')))
 process.env.AGENT_WORKFLOW_DATA_DIR = state
 after(() => {
   if (original === undefined) delete process.env.AGENT_WORKFLOW_DATA_DIR
@@ -14,7 +15,7 @@ after(() => {
 })
 
 export function tempProject(t, prefix, beforeCleanup) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), prefix)))
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(tmpdir(), prefix)))
   t.after(async () => {
     try {
       await beforeCleanup?.()
