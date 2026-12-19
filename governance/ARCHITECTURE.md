@@ -41,11 +41,11 @@ flowchart TD
 |---|---|---|
 | 项目路径、运行根、原子替换、派发锁 | workspace，Git 确定真实工作树与公共目录 | 关联工作树共用主树 runtime。任务仍绑定自己的 root，仓库级锁串行化关键变更，不覆盖整段模型执行 |
 | 共享配置 | templates/config.yaml 提供默认值，schema 规定字段结构，yaml-config 编辑项目文件 | config 合并后执行平台引用、角色、文档路径等跨字段检查。项目设置和 YAML 注释保留 |
-| 本机偏好与程序注册 | settings 写 runtime/local.yaml 和 executor(s).json，providers 验证本机适配器 | 单次命令参数优先。角色模型和档位绑定选择时的平台。共享配置不能注册任意执行程序。本机可拒绝继承的自动审批 |
+| 本机偏好与程序注册 | settings 写 runtime/local.yaml 和 executor(s).json，providers 验证本机适配器 | 单次命令参数优先。角色模型和档位绑定选择时的平台。共享配置不能注册任意执行程序。Codex 自动审批默认关闭，只有未被 Git 跟踪的本机设置可以授权。主备平台共用启动策略摘要 |
 | 角色和平台 | roles.rolePolicy 计算主备和只读，providers 维护内置注册表与参数，host-context 识别宿主 | 首次分工、查询、诊断、预演、原生校验和外部执行共用。models 仅在明确查询时探测。平台可用不代表模型已授权 |
 | 接入和文件所有权 | install 加锁读取 install.json。hosts 管理九宿主与扩展 Codex，managed-instructions 精确识别历史 AGENTS 段 | ensure、update、uninstall、doctor。仅操作有归属的内容，编辑过的文件保留。安装中途发生文件系统故障需核对清单后重试 |
 | 身份与会话 | actor 读进程或子会话标记。session 负责事件分流，authority 写 assessments，approval 管理五分钟单次确认 | 主会话判断目标和文件范围。原生启动只核验当前输入。审批按工作树、会话、工具和参数摘要隔离，参数变化需要重新确认 |
-| 任务书和并行归属 | policy 解析正式验收项、任务与引用摘要，size 管理规模提示，ownership 比较路径 | 明确传入的并行分组只比较路径。外部写任务执行前后和复验时重新核验引用。审查不通过可退回和补审 |
+| 任务书和并行归属 | policy 解析正式验收项、任务与引用摘要，size 管理规模提示，ownership 比较路径 | 原生并行以任务书分工，不建立额外记录。手动分组命令只比较路径。外部并行写入按工作树和归属互斥。外部写任务执行前后和复验时重新核验引用。审查不通过可退回和补审 |
 | 外部回执 | jobs 维护版本、读写、活动状态和历史异常。dispatch 建立任务，execution 记录结果，lifecycle 变更复验状态 | runtime/runs 中每个任务一份 JSON。旧版缺字段按旧协议解释，扩展字段保留。查询可报告坏文件，有授权意义的全量检查需要完整历史 |
 | 日志与进程 | attempt 管理每次执行的临时目录和进程作用域，monitor 采集每 20 分钟的活动信息，runtime 负责工作区摘要和进程核对 | 每次尝试单独记录日志和结果。额度不足可用备用平台，容量问题有限指数退避，工作区已变更不自动重派。孤立进程不凭 PID 盲目终止 |
 | 文档和确认 | docs 负责模板、索引、待办和校验。document-session 管理文档轮次。handoff 选择日期文件或固定路径 | 交接与任务回执分开，文档可能改变被复验的快照。保留明确交接请求，命令提醒未收尾任务。Comet 配置只用于选择文档根 |
@@ -62,7 +62,7 @@ stateDiagram-v2
   review --> done : 完成复验
   review --> rejected : 退回
   done --> rejected : 撤回复验
-  done --> accepted : 写入任务获用户确认
+  done --> [*] : 复验后完成
   rejected --> superseded : 新任务成功登记
   failed --> superseded : 新任务成功登记
   cancelled --> superseded : 新任务成功登记
@@ -73,7 +73,7 @@ stateDiagram-v2
   cancelled --> closed
 ```
 
-中断是根据进程现场推导的显示状态。旧 running 记录在确认相关进程都停止后可关闭或重派。原任务转为 superseded，新编号通过 previous 指回原记录。复查通过 parent 指向同工作树和同一版交付。必要的 review 或 final 被撤回后，accept 会再次检查，可以补做。只读任务在 done 后无需用户验收。
+中断是根据进程现场推导的显示状态。旧 running 记录在确认相关进程都停止后可关闭或重派。原任务转为 superseded，新编号通过 previous 指回原记录。复查通过 parent 指向同工作树和同一版交付。主会话执行 done 时统一验证证据与必需审查，完成前撤回可补派，完成后不得单独撤回审查。done 退出活动列表，配置的交接提醒仅对写入生效。历史 accepted 可读。用户验收留在 Comet。
 
 ## 合并与保留的实现
 
@@ -86,12 +86,12 @@ stateDiagram-v2
 | 回执读取、排序、展示和状态判断分散 | jobs 负责回执解析，job-query 负责展示，verification 对传入数据做纯判断。无跨进程缓存，避免用过期状态做授权判断 |
 | 旧 JSON、平台旧称、YAML 注释和本地 CLI 启动差异 | 单向迁移到当前格式，读旧数据仍可用。保留 gpt、executor 等旧入口、Windows shim、原生与外部两种执行路径 |
 | 多处临时目录清理、宿主返回异常静默放行 | test/fixture.mjs 统一清理。OpenCode 读取仍可继续，受检查写入与命令在钩子异常时给出错误 |
-| 任务规模识别和验收项识别有不同匹配方式 | 规模检查计入行内项和引用，验收要求正式编号。两者保留各自语义 |
+| 任务规模识别和验收项识别有不同匹配方式 | 规模检查计入行内项和引用，默认只提醒，显式阈值要求说明。验证证据用正式编号。直做扩大范围仍需复评 |
 | 统一收集真实模型结果或长驻数据库 | 未引入。当前交互需要本地可追踪、按需探测和离线工作，持久化沿用版本化文件 |
 
 ## 可执行约束和度量
 
-使用同一个 TypeScript 编译器统计生产源码。原版 25 个模块、4,999 行，最大文件 858 行，最长函数 285 行。治理版 42 个模块、5,257 行，最大文件 374 行，最长函数 155 行。按内部文件对去重，原版有 73 条运行时导入和 1 条运行时转发，治理版有 166 条运行时导入。仅类型导入由 9 条增至 30 条。拆分增加了显式依赖和总代码量。保留这些模块的依据是独立的变化原因和行为契约。后续重点观察 dispatch、session 的扇出和 hosts、yaml-config 的变化范围。
+使用同一个 TypeScript 编译器统计生产源码。原版 25 个模块、4,999 行，最大文件 858 行，最长函数 285 行。本轮 42 个模块、5,255 行，最大文件 374 行，最长函数 155 行。按内部文件对去重，原版有 73 条运行时导入和 1 条运行时转发，本轮有 164 条运行时导入，较上一轮少 2 条。仅类型导入由 9 条增至 30 条。拆分增加了显式依赖和总代码量。保留这些模块的依据是独立的变化原因和行为契约。后续重点观察 dispatch、session 的扇出和 hosts、yaml-config 的变化范围。
 
 运行 npm test 将先用 tsconfig 的严格模式编译，再执行包含反例的 test/architecture.test.mjs。禁止引入依赖环、CLI 反向依赖、领域规则直接访问 I/O、宿主钩子与外部执行互相导入、身份变量旁路和转发导出。CI 矩阵为 Windows 和 Linux 的 Node 22.18.0、24。AST 静态检查覆盖源码内 import、字面量动态加载及类型边。它不推导 shell、子进程、宿主回调和外部依赖内部的调用关系。
 
@@ -102,7 +102,7 @@ stateDiagram-v2
 | 模块 | 直接运行时依赖 | 仅类型依赖 |
 |---|---|---|
 | actor |  |  |
-| admission | jobs, ownership, policy, runtime, verification, workspace | schema |
+| admission | jobs, ownership, policy, runtime, workspace | schema |
 | approval | workspace |  |
 | attempt | actor |  |
 | authority | actor, config, size, workspace | write-intent |
@@ -124,7 +124,7 @@ stateDiagram-v2
 | job-query | handoff, jobs, monitor, workspace | schema |
 | jobs | providers, runtime, workspace |  |
 | lifecycle | actor, admission, dispatch, handoff, jobs, runtime, verification, workspace | schema |
-| managed-instructions | docs, workspace | hosts |
+| managed-instructions | workspace | hosts |
 | models | providers, runtime | workspace |
 | monitor | jobs, runtime, workspace |  |
 | native | policy, roles, workspace, write-intent | host-context, schema |

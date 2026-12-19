@@ -11,7 +11,8 @@ const { repo, git, save, text, cli } = await get('workspace')
 const { hostHook } = await get('session')
 const { checkTask } = await get('policy')
 const { config } = await get('config')
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-comparison-'))
+const tmp = path.resolve(os.tmpdir())
+const root = fs.mkdtempSync(path.join(tmp, 'workflow-comparison-'))
 const file = (name) => path.join(root, name)
 const cmd = (...args) => {
   const p = spawnSync(process.execPath, [cli, ...args], { cwd: root, encoding: 'utf8', windowsHide: true })
@@ -96,6 +97,6 @@ try {
   }
   console.log(JSON.stringify({ sizes, size, assess }, null, 2))
 } finally {
-  if (path.dirname(root) === os.tmpdir() && path.basename(root).startsWith('workflow-comparison-'))
-    fs.rmSync(root, { recursive: true, force: true })
+  if (path.dirname(root) === tmp && path.basename(root).startsWith('workflow-comparison-'))
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 })
 }

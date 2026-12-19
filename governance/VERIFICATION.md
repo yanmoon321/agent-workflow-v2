@@ -1,4 +1,6 @@
-# 2.4.4 原生派发修订版治理验证
+# 2.4.4 原生派发修订版治理验证（首轮）
+
+后续策略变更与安装包以[第二轮测试报告](POLICY-VERIFICATION.md)为准。
 
 本地候选。源码基线 d83dc7e，标签 baseline-2.4.4-native。验证的程序版本对应提交 5402542，后续交付记录仅涉及 governance 目录。没有远端、发布或用户项目升级。主仓库在 D 盘的 agent-workflow 目录，源码分支为 main，隔离开发分支为 refactor/governance。
 

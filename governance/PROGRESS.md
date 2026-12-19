@@ -1,6 +1,6 @@
 # 治理进度
 
-[完整验证](VERIFICATION.md) · [架构和依赖](ARCHITECTURE.md) · [各批决策](DECISIONS.md) · [任务池](BACKLOG.md) · [宿主对照](host-matrix.json)
+[最新测试报告](POLICY-VERIFICATION.md) · [首轮验证](VERIFICATION.md) · [架构和依赖](ARCHITECTURE.md) · [各批决策](DECISIONS.md) · [任务池](BACKLOG.md) · [本轮宿主对照](policy-host-matrix.json)
 
 基线为用户提供的原生派发修订版 2.4.4，标签 baseline-2.4.4-native。原件不改动。代码与记录按批次同提交，git log --oneline 可查对应版本。测试在独立临时副本中执行，禁止使用真实账户派发。发布、全局安装与用户项目升级均不在范围内。
 
@@ -43,3 +43,5 @@
 - **16 按入口精简常驻提示**。同一环境对照，SessionStart 877→576，ensure 758→494，AGENTS 1011→297，WORKFLOW 6405→3927，Skill 1472→800。
 
 - **16b 本机审批和交接提醒的异常处理**。提醒和审批等 4 项专项通过，调整路径后关联工作树与授权 2 项复查通过。Skill 末次措辞调整后的大小以最终报告为准。
+
+- **17 第二轮全量回归与离线安装**。最终全量 100/100、九宿主 48 项断言通过，28 行对照一致。79 份安装文件校验一致。参见 [第二轮测试报告](POLICY-VERIFICATION.md)。
