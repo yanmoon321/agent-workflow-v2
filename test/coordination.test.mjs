@@ -1,8 +1,8 @@
+import { tempProject } from './fixture.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import os from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { repo, git, save, text, json, parse } from '../dist/workspace.js'
@@ -13,8 +13,7 @@ import { hosts } from '../dist/host-context.js'
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url))
 function fixture(t) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'coordination ')))
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 }))
+  const dir = tempProject(t, 'coordination ')
   const root = path.join(dir, 'first')
   fs.mkdirSync(root)
   git(root, 'init', '-q', '-b', 'main')

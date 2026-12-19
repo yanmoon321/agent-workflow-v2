@@ -1,7 +1,7 @@
+import { tempProject } from './fixture.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
@@ -15,8 +15,7 @@ import { checkParallel } from '../dist/ownership.js'
 const task = '.agent-workflow/tasks/ui.md'
 const message = '任务书：' + task
 function fixture(t, host = 'agy') {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'native-project-')))
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }))
+  const dir = tempProject(t, 'native-project-')
   git(dir, 'init', '-q', '-b', 'main')
   const r = { ...repo(dir), host }
   const f = (rel) => path.join(dir, rel)

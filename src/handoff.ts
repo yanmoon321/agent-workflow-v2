@@ -2,8 +2,11 @@ import { workerId } from './actor.js'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { parse } from 'yaml'
-import { asset, file, git, text, type Repo } from './workspace.js'
+import { template } from './docs.js'
+import { file, git, hash, text, type Repo } from './workspace.js'
 import { type Config } from './schema.js'
+
+export const handoffReminder = (r: Repo) => path.join(r.state, 'handoff', hash(r.root))
 
 function directory(r: Repo, c: Config) {
   if (c.documents.handoffDir) {
@@ -69,7 +72,7 @@ export function prepare(r: Repo, c: Config, title: string, now = new Date()) {
   } catch {
     /* Unborn branch. */
   }
-  const tpl = text(asset(r.root, 'templates/HANDOFF.md'))
+  const tpl = template(r, 'handoff')
   for (let i = 1; ; i++) {
     const target = fixed ? c.documents.handoff : prefix + (i === 1 ? '' : '_' + i) + '.md'
     const output = file(r.root, target)

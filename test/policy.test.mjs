@@ -1,3 +1,4 @@
+import { tempProject } from './fixture.mjs'
 import { parse as yaml } from 'yaml'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -5,14 +6,14 @@ import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs'
 import path from 'node:path'
-import os from 'node:os'
 import { git, cli, hash, json, repo, save, text, parse } from '../dist/workspace.js'
 import { config } from '../dist/config.js'
 import { install } from '../dist/install.js'
 import { worktree, check } from '../dist/git-workflow.js'
 import { setup } from '../dist/setup.js'
-import { hook } from '../dist/docs.js'
-import { checkTask, backlog } from '../dist/policy.js'
+import { hook } from '../dist/document-session.js'
+import { checkTask } from '../dist/policy.js'
+import { backlog } from '../dist/docs.js'
 import { classify, snapshot, live } from '../dist/runtime.js'
 import { record } from '../dist/jobs.js'
 import { transition } from '../dist/lifecycle.js'
@@ -21,8 +22,7 @@ import { worker } from '../dist/execution.js'
 import { inspectJob } from '../dist/monitor.js'
 
 async function fixture(t, preferences = {}, skip = false) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'flow-suite-')))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
+  const root = tempProject(t, 'flow-suite-')
   const f = (name) => path.join(root, name)
   const call = (args, input = '') =>
     spawnSync(process.execPath, [cli, ...args], {
@@ -201,4 +201,28 @@ test('取消标记与已结束进程能恢复未写完的最终状态', async (t
   save(file + '.cancel', 'cancel')
   await assert.rejects(inspectJob(r, id), /已取消/)
   assert.equal(parse(file).status, 'cancelled')
+})
+
+test('相同参数的并发重试只能消费一次确认', async (t) => {
+  const { r } = await fixture(t)
+  const { spawn } = await import('node:child_process')
+  const { approve, confirmation } = await import('../dist/approval.js')
+  const prompt = confirmation(r, 'same', 'tool', { id: 'A' })
+  assert.ok(approve(r, 'same', prompt.match(/@workflow approve [0-9a-f]+/)[0]))
+  const url = new URL('../dist/approval.js', import.meta.url)
+  const src =
+    'import {confirmation} from ' +
+    JSON.stringify(url.href) +
+    "; process.exit(confirmation(JSON.parse(process.argv[1]),'same','tool',{id:'A'}) ? 42 : 0)"
+  const consume = () =>
+    new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ['--input-type=module', '-e', src, JSON.stringify(r)], {
+        cwd: r.root,
+        windowsHide: true,
+        stdio: 'ignore',
+      })
+      child.once('error', reject)
+      child.once('close', resolve)
+    })
+  assert.deepEqual((await Promise.all([consume(), consume(), consume()])).sort(), [0, 42, 42])
 })

@@ -1,16 +1,16 @@
+import { tempProject } from './fixture.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { cli, git, json, repo, save, text } from '../dist/workspace.js'
 import { config } from '../dist/config.js'
 import { latest, prepare } from '../dist/handoff.js'
-import { hook, validate } from '../dist/docs.js'
+import { hook } from '../dist/document-session.js'
+import { validate } from '../dist/docs.js'
 function fixture(t) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'handoff-')))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 4 }))
+  const root = tempProject(t, 'handoff-')
   git(root, 'init', '-b', 'main')
   const f = (n) => path.join(root, n)
   const run = (...args) => {
@@ -72,4 +72,29 @@ test('新会话可直接读取提示词，文档未填写或缺少提示词时�
   assert.ok(run('handoff').includes('请接手'))
   save(f(target), complete.split('## 新会话提示词')[0])
   assert.ok(validate(r, 'handoff', target).includes('新会话提示词'))
+})
+
+test('带有有效待验收快照时交接命令明确提示，保留用户指定的输出契约', async (t) => {
+  const { snapshot } = await import('../dist/runtime.js')
+  const { put } = await import('../dist/jobs.js')
+  const { r } = fixture(t)
+  const id = '12345678-1234-1234-1234-123456789abc'
+  put(r, {
+    id,
+    status: 'done',
+    role: 'build',
+    root: r.root,
+    snapshot: snapshot(r),
+    revision: 'v',
+    readOnly: false,
+  })
+  const out = spawnSync(process.execPath, [cli, 'handoff', '进度'], {
+    cwd: r.root,
+    encoding: 'utf8',
+    windowsHide: true,
+  })
+  assert.equal(out.status, 0, out.stderr)
+  assert.match(out.stdout, /HANDOFF_/)
+  assert.match(out.stderr, /快照/)
+  assert.ok(out.stderr.includes(id))
 })

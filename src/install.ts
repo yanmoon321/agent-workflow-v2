@@ -11,8 +11,8 @@ import {
 } from './yaml-config.js'
 import { hostArg, hosts, files, type Host } from './host-context.js'
 import { hostStatus, syncHost, manifest, prepareCodex, type Plan } from './hosts.js'
-import { snapshot } from './runtime.js'
-import { active, jobs, pending } from './jobs.js'
+import { templateNames } from './docs.js'
+import { active, jobs, outstanding } from './jobs.js'
 import { prepareInstructions } from './managed-instructions.js'
 import { introduce } from './config-view.js'
 import * as fs from 'node:fs'
@@ -34,11 +34,7 @@ const assets: Record<string, string> = {
   [meta + '/WORKFLOW.md']: 'WORKFLOW.md',
   'docs/AI-NOTES.md': 'AI-NOTES.md',
   'docs/BACKLOG.md': 'BACKLOG.md',
-  ...Object.fromEntries(
-    ['TASK', 'GUIDE', 'HANDOFF', 'NOTE', 'DESIGN', 'REVIEW', 'RETRO', 'REFLECT', 'CORRECT', 'NO-PROSE'].map(
-      (x) => [meta + '/templates/' + x + '.md', x + '.md'],
-    ),
-  ),
+  ...Object.fromEntries(templateNames.map((x) => [meta + '/templates/' + x + '.md', x + '.md'])),
 }
 const skillBase = (host?: Host) => (host === 'claude' ? '.claude' : '.agents') + '/skills/agent-workflow/'
 const skillAssets = ['SKILL.md', 'agents/openai.yaml']
@@ -63,21 +59,6 @@ function syncSkill(r: Repo, plan: Plan, host?: Host, remove = false) {
     plan.assets[rel] = hash(body)
   }
 }
-function outstanding(r: Repo) {
-  // Project settings are part of the evidence snapshot. Do not invalidate an outstanding delivery.
-  const local = jobs(r).filter((j) => j.root === r.root && pending(j))
-  let digest: string | undefined
-  return (
-    local.find(active) ??
-    local.find(
-      (j) =>
-        (j.status === 'review' || j.status === 'done') &&
-        j.snapshot &&
-        j.snapshot === (digest ??= snapshot(r)),
-    )
-  )
-}
-
 // Copy durable data once. Old versions keep their originals, never live locks or approval tickets.
 function migrateState(r: Repo) {
   const state = path.join(r.shared, 'agent-workflow')
@@ -149,7 +130,13 @@ export function install(r: Repo, action: string, args: string[], initial?: Confi
   return locked(r.state, () => applyInstall({ ...r, host }, action, args, initial, claudeSkill))
 }
 
-function applyInstall(r: Repo, action: string, args: string[], initial: Config | undefined, claudeSkill: boolean) {
+function applyInstall(
+  r: Repo,
+  action: string,
+  args: string[],
+  initial: Config | undefined,
+  claudeSkill: boolean,
+) {
   const host = r.host
   const m = file(r.root, manifest),
     agents = file(r.root, 'AGENTS.md'),
@@ -174,11 +161,7 @@ function applyInstall(r: Repo, action: string, args: string[], initial: Config |
   const busy = exists && outstanding(r)
   if (busy) {
     console.warn(
-      '已保留当前项目文件。请先处理派发 ' +
-        busy.id +
-        '，再运行 agent-workflow ' +
-        action +
-        ' 更新项目接入。',
+      '已保留当前项目文件。请先处理派发 ' + busy.id + '，再运行 agent-workflow ' + action + ' 更新项目接入。',
     )
     return 'deferred'
   }
@@ -191,7 +174,13 @@ function applyInstall(r: Repo, action: string, args: string[], initial: Config |
     }
   }
   const applyInstructions = prepareInstructions(agents, plan, remove)
-  const applyCodex = prepareCodex(r, plan, remove, args.includes('--codex-hooks'), cfg?.preferences.confirmTools)
+  const applyCodex = prepareCodex(
+    r,
+    plan,
+    remove,
+    args.includes('--codex-hooks'),
+    cfg?.preferences.confirmTools,
+  )
   plan.full ||= args.includes('--full') || Object.keys(plan.assets).some((n) => n.includes('/templates/'))
   if (!remove) {
     plan.git ||= args.includes('--git-hooks')

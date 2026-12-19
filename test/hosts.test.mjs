@@ -1,8 +1,8 @@
+import { tempProject } from './fixture.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import os from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { cli, repo, save, json, parse, text, git } from '../dist/workspace.js'
 import { hosts } from '../dist/host-context.js'
@@ -11,8 +11,7 @@ import { put, record, report } from '../dist/jobs.js'
 import { randomUUID } from 'node:crypto'
 
 function project(t) {
-  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workflow switch 接手 ')))
-  t.after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 180 }))
+  const tmp = tempProject(t, 'workflow switch 接手 ')
   const root = path.join(tmp, 'repo')
   fs.mkdirSync(root)
   const f = (n) => path.join(root, n)

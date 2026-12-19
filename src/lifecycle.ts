@@ -1,10 +1,10 @@
 import fs from 'node:fs'
-import path from 'node:path'
+import { handoffReminder } from './handoff.js'
 import { workerId } from './actor.js'
 import { active, cancelFile, jobs, put, readJob, record, report, workerLost, type Job } from './jobs.js'
 import { live } from './runtime.js'
 import { missingReviews, verifyProof } from './verification.js'
-import { hash, json, locked, save, text, type Repo } from './workspace.js'
+import { json, locked, save, text, type Repo } from './workspace.js'
 import type { Config } from './schema.js'
 import { assertCurrent, canReview } from './admission.js'
 import { run } from './dispatch.js'
@@ -75,7 +75,7 @@ export function transition(r: Repo, c: Config, action: string, id: string, args:
       if (missingReviews(j, p, jobs(r)).size) throw Error('关联的必需审查已失效，需要重新复查')
       j.status = 'accepted'
       if (p.handoffReminder) {
-        save(path.join(r.state, 'handoff', hash(r.root)), String(Date.now()))
+        save(handoffReminder(r), String(Date.now()))
         console.log('请核对运行中任务，整理交接和新会话提示词。')
       }
     } else throw Error('未知状态操作')

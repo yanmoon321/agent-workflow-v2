@@ -4,7 +4,8 @@ import { checkParallel } from './ownership.js'
 import { assess } from './authority.js'
 import { hasConfig } from './yaml-config.js'
 import { latest, prepare } from './handoff.js'
-import { backlog, checkTask, practice } from './policy.js'
+import { checkTask } from './policy.js'
+import { outstanding } from './jobs.js'
 import { status, overview } from './job-query.js'
 import { transition } from './lifecycle.js'
 import { guide, official } from './comet.js'
@@ -12,15 +13,14 @@ import { settings } from './settings.js'
 import { doctor } from './doctor.js'
 import { setup } from './setup.js'
 import * as fs from 'node:fs'
-import { type Repo, repo, file, text, asset } from './workspace.js'
+import { type Repo, repo, file, text } from './workspace.js'
 import { config } from './config.js'
 import { type Stage } from './schema.js'
 import { hostArg } from './host-context.js'
 import { launchTools, hostStatus } from './hosts.js'
 import { briefing, hostHook, toolName } from './session.js'
-import { ensureHost } from './install.js'
-import { handoffPrompt, notes, validate } from './docs.js'
-import { install } from './install.js'
+import { backlog, template, handoffPrompt, notes, validate } from './docs.js'
+import { install, ensureHost } from './install.js'
 import { check, worktree } from './git-workflow.js'
 import { run } from './dispatch.js'
 import { worker } from './execution.js'
@@ -87,26 +87,7 @@ async function main() {
   if (action === 'assess') return assess(r, args)
   if (action === 'config') return settings(r, args)
   if (action === '_worker') return worker(r, args[0])
-  if (action === 'template') {
-    const key = args[0]?.toUpperCase()
-    if (
-      !key ||
-      ![
-        'TASK',
-        'HANDOFF',
-        'GUIDE',
-        'DESIGN',
-        'NOTE',
-        'REVIEW',
-        'RETRO',
-        'REFLECT',
-        'CORRECT',
-        'NO-PROSE',
-      ].includes(key)
-    )
-      throw Error('请指定模板名称')
-    return console.log(text(asset(r.root, 'templates/' + key + '.md')))
-  }
+  if (action === 'template') return console.log(template(r, args[0]))
   if (action === 'ensure' || action === 'status') {
     const ensure = action === 'ensure'
     const h = hostArg(args)
@@ -137,6 +118,8 @@ async function main() {
   const c = config(r)
   if (action === 'handoff') {
     if (args.length) {
+      const job = outstanding(r)
+      if (job) console.warn('任务 ' + job.id + ' 尚未收尾。写入交接文档会影响工作区快照，请核对后再复验。')
       const p = prepare(r, c, args.join(' '))
       console.log(p.target)
       console.log(
@@ -155,7 +138,7 @@ async function main() {
   if (['done', 'accept', 'reject', 'retry', 'close', 'cancel'].includes(action)) {
     return transition(r, c, action, args[0], args.slice(1))
   }
-  if (['reflect', 'correct', 'no-prose'].includes(action)) return practice(r, action)
+  if (['reflect', 'correct', 'no-prose'].includes(action)) return console.log(template(r, action))
   if (action === 'backlog') return backlog(r, args)
   switch (action) {
     case 'doctor':

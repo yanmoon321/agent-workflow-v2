@@ -3,7 +3,7 @@ import path from 'node:path'
 import { z } from 'zod'
 import { json, parse, save, type Repo } from './workspace.js'
 import { platformId } from './yaml-config.js'
-import { live } from './runtime.js'
+import { live, snapshot } from './runtime.js'
 
 const strings = z.array(z.string())
 const count = z.int().nonnegative()
@@ -172,3 +172,18 @@ export const byStart = (a: Job, b: Job) => a.start.localeCompare(b.start)
 export const pending = (j: Job) =>
   !['accepted', 'superseded', 'closed'].includes(j.status) &&
   (j.status !== 'done' || (!j.readOnly && !j.binding))
+
+export function outstanding(r: Repo) {
+  // Project settings are part of the evidence snapshot. Do not invalidate an outstanding delivery.
+  const local = jobs(r).filter((j) => j.root === r.root && pending(j))
+  let digest: string | undefined
+  return (
+    local.find(active) ??
+    local.find(
+      (j) =>
+        (j.status === 'review' || j.status === 'done') &&
+        j.snapshot &&
+        j.snapshot === (digest ??= snapshot(r)),
+    )
+  )
+}

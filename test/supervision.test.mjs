@@ -1,3 +1,4 @@
+import { tempProject } from './fixture.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
@@ -25,7 +26,10 @@ async function until(check, label) {
 // No test clock or test-only flag in the product. Move the dispatcher's clock alone.
 // The CLI, Git repository, pipes, subprocesses, status files and cleanup all run for real.
 function fixture(t) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aw supervision ')))
+  const dir = tempProject(t, 'aw supervision ', async () => {
+    save(f('finish'), 'yes')
+    await Promise.all(launches)
+  })
   const f = (n) => path.join(dir, n)
   const root = f('repo')
   const runs = f('repo/.agent-workflow/runtime/runs')
@@ -33,11 +37,6 @@ function fixture(t) {
   git(root, 'init', '-qb', 'main')
   const env = { ...process.env, AW_FIXTURE: dir }
   const launches = []
-  t.after(async () => {
-    save(f('finish'), 'yes')
-    await Promise.all(launches)
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 })
-  })
   const aw = (...args) => {
     const p = spawnSync(process.execPath, [cli, ...args], {
       cwd: root,

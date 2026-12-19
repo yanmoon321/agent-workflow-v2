@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import { text, save } from './workspace.js'
-import { rule } from './session.js'
+import { rule } from './docs.js'
 import type { Plan } from './hosts.js'
 
 const begin = '<!-- agent-workflow:start -->',

@@ -1,8 +1,8 @@
+import { tempProject } from './fixture.mjs'
 import { parse as yaml } from 'yaml'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { spawnSync, spawn } from 'node:child_process'
 
@@ -25,8 +25,7 @@ const commands = {
 const ids = Object.keys(commands)
 
 function fixture(t, tools = ids, init = []) {
-  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workflow cli 发现 ')))
-  t.after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 }))
+  const tmp = tempProject(t, 'workflow cli 发现 ')
   const root = path.join(tmp, 'project'),
     bin = path.join(tmp, 'bin'),
     home = path.join(tmp, 'home')

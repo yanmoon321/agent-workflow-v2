@@ -1,3 +1,4 @@
+import { tempProject } from './fixture.mjs'
 import { data } from '../dist/yaml-config.js'
 import { checkSize } from '../dist/size.js'
 import { test } from 'node:test'
@@ -5,7 +6,6 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import os from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { cli, repo, git, hash, json, text, save, parse } from '../dist/workspace.js'
 import { config } from '../dist/config.js'
@@ -14,7 +14,8 @@ import { worker } from '../dist/execution.js'
 import { validateConfig } from '../dist/config.js'
 import { templates } from '../dist/workspace.js'
 import { hostHook } from '../dist/session.js'
-import { hook, validate, notes } from '../dist/docs.js'
+import { hook } from '../dist/document-session.js'
+import { validate, notes } from '../dist/docs.js'
 import { install as originalInstall } from '../dist/install.js'
 import { check } from '../dist/git-workflow.js'
 
@@ -24,8 +25,7 @@ function install(r, action, args) {
   originalInstall(r, action, [...args, '--full'], validateConfig(r.root, c))
 }
 function setup(t) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workflow 测试 ')))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 }))
+  const root = tempProject(t, 'workflow 测试 ')
   const f = (s) => path.join(root, s),
     write = (s, v) => save(f(s), v)
   git(root, 'init', '-b', 'main')
@@ -296,8 +296,7 @@ test('按原文更新 2.0 的接手命令，保留用户改写的指引', (t) =>
 })
 
 test('Windows 读取者短暂占用记录时原子替换仍能完成', { skip: process.platform !== 'win32' }, async (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow lock '))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 4 }))
+  const root = tempProject(t, 'workflow lock ')
   const file = path.join(root, 'job.json')
   save(file, 'prior')
   const reader = spawn(

@@ -1,7 +1,6 @@
 import * as fs from 'node:fs'
-import * as path from 'node:path'
 import { checkSize } from './size.js'
-import { type Repo, file, asset, templates, git, hash, json, parse, text, meta, save, locked } from './workspace.js'
+import { type Repo, file, git, hash, json, text } from './workspace.js'
 import { type Config } from './schema.js'
 
 function head(root: string) {
@@ -53,35 +52,4 @@ export function checkTask(r: Repo, c: Config, source: string, strict = false) {
 export function checkReferences(r: Repo, source: string, expected: string, config?: Config) {
   const refs = config ? checkTask(r, config, source, true) : references(r, source)
   if (hash(json(refs)) !== expected) throw Error('任务引用已变化')
-}
-
-export function backlog(r: Repo, [action, ...args]: string[]) {
-  const dst = file(r.root, 'docs/BACKLOG.md')
-  locked(r.state, () => {
-    const old = fs.existsSync(dst) ? text(dst) : text(path.join(templates, 'BACKLOG.md'))
-    if (!action || action === 'list') {
-      console.log(old)
-      return
-    }
-    if (action === 'add' && args.join(' ').trim() && !/[\r\n]/.test(args.join(' '))) {
-      const id = Math.random().toString(36).slice(2, 10)
-      save(dst, old.trimEnd() + '\n- [ ] ' + id + ' ' + args.join(' ') + '\n')
-      console.log(id)
-      return
-    }
-    if (action === 'close' && args.length === 1 && /^[a-z0-9]+$/.test(args[0])) {
-      const next = old
-        .split('\n')
-        .map((l) => (l.startsWith('- [ ] ' + args[0] + ' ') ? l.replace('[ ]', '[x]') : l))
-        .join('\n')
-      if (next === old) throw Error('待办不存在或已关闭')
-      save(dst, next)
-      return
-    }
-    throw Error('backlog list | add <内容> | close <编号>')
-  })
-}
-
-export function practice(r: Repo, cmd: string) {
-  console.log(text(asset(r.root, 'templates/' + cmd.toUpperCase() + '.md')))
 }

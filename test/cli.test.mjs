@@ -1,14 +1,13 @@
+import { tempProject } from './fixture.mjs'
 import { test } from 'node:test'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
-import { tmpdir } from 'node:os'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import { cli, git, save } from '../dist/workspace.js'
 
 test('独立后台进程在另一个 CLI 调用中取回结果（隔离的模拟 Codex）', (t) => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), 'agent cli 示例 ')))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
+  const root = tempProject(t, 'agent cli 示例 ')
   const f = (name) => path.join(root, name)
   const win = process.platform === 'win32'
   const bin = f('fake bin')

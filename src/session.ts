@@ -1,12 +1,12 @@
 import { workerId, childSession } from './actor.js'
 import { handoffHint } from './handoff.js'
 import { active, byStart, displayedStatus, jobs, pending as isPending } from './jobs.js'
-import { hook } from './docs.js'
+import { hook } from './document-session.js'
 import { launchError } from './native.js'
 import { type Host } from './host-context.js'
 import { launchTools, observed, shells, toolNames } from './hosts.js'
-import * as path from 'node:path'
-import { text, templates, locked, type Repo } from './workspace.js'
+import { rule } from './docs.js'
+import { locked, type Repo } from './workspace.js'
 import { type Config } from './schema.js'
 import { covers, pendingConflict } from './ownership.js'
 import { sessionKey, shellCommand, toolArguments, writeIntent } from './write-intent.js'
@@ -14,17 +14,14 @@ import { coordinate, coordinationPath } from './authority.js'
 import { rolePolicy } from './roles.js'
 import { detected } from './providers.js'
 
-export const rule = text(path.join(templates, 'WORKFLOW.md'))
-  .split('<!-- session -->')[1]
-  .replace(/\r?\n/g, ' ')
-  .trim()
 export const workerRule = '你是执行者，只执行收到的任务书，跳过主会话的接手、接入与派发步骤。'
 export function briefing(r: Repo, c: Config) {
   const route = rolePolicy(c, 'build').platform
   const available = detected(r.state)
   const current = jobs(r).filter((j) => j.root === r.root && isPending(j))
   const pending = current
-    .sort(byStart).slice(-6)
+    .sort(byStart)
+    .slice(-6)
     .map((j) => j.id + ' ' + j.role + ' ' + displayedStatus(j))
   return [
     r.host ? rule.replaceAll('<当前平台>', r.host) : rule,

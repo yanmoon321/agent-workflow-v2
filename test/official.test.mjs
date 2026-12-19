@@ -1,17 +1,16 @@
+import { tempProject } from './fixture.mjs'
 import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
 import fs from 'node:fs'
 import path from 'node:path'
-import os from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { cli } from '../dist/workspace.js'
 import { cometBin } from '../dist/comet.js'
 
 function fixture(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dispatch-project-'))
+  const dir = tempProject(t, 'dispatch-project-')
   const home = path.join(dir, 'home'), cwd = path.join(dir, 'repo')
   for (const d of [home, cwd]) fs.mkdirSync(d)
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }))
   const env = {
     ...process.env, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home,
     CODEX_HOME: path.join(home, '.codex'), XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home,

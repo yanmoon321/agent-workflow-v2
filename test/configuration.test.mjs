@@ -1,15 +1,14 @@
+import { tempProject } from './fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { parse } from 'yaml'
 import { cli, git, json, text, save } from '../dist/workspace.js'
 
 function projectFixture(t) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aw-yaml-')))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 4 }))
+  const root = tempProject(t, 'aw-yaml-')
   git(root, 'init', '-q', '-b', 'main')
   const f = (n) => path.join(root, n)
   const env = { ...process.env }
