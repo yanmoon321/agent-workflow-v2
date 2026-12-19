@@ -9,36 +9,96 @@ const strings = z.array(z.string())
 const count = z.int().nonnegative()
 const id = z.string().regex(/^[0-9a-f-]{36}$/)
 const health = z.object({
-  at: z.string(), elapsedMinutes: count, alive: z.boolean(), lastActivity: z.string(),
-  idleMinutes: count, workspaceChanged: z.boolean().nullable(), log: z.string(),
+  at: z.string(),
+  elapsedMinutes: count,
+  alive: z.boolean(),
+  lastActivity: z.string(),
+  idleMinutes: count,
+  workspaceChanged: z.boolean().nullable(),
+  log: z.string(),
 })
 export type HealthCheck = z.infer<typeof health>
 
 // Older receipts may omit fields introduced later. Never discard extension data on write.
+const attemptSchema = z.object({
+  provider: z.string(),
+  start: z.string(),
+  end: z.string().optional(),
+  outcome: z.enum(['running', 'quota', 'capacity', 'ok', 'failed', 'cancelled', 'timeout']),
+})
+export type Attempt = z.infer<typeof attemptSchema>
 const receipt = z.looseObject({
+  attemptHistory: z.array(attemptSchema).optional(),
+  policyDigest: z.string().optional(),
   recordVersion: z.literal(1).optional(),
-  id, root: z.string(), role: z.string(), task: z.string(), baseline: z.string(),
-  provider: z.string(), fallback: z.string().nullable(), readOnly: z.boolean(),
-  status: z.enum(['running','review','done','failed','cancelled','rejected','superseded','accepted','closed']),
-  start: z.string(), pid: count, attempts: count,
-  owns: strings.optional(), args: strings.optional(), criteria: strings.optional(),
-  allocation: z.object({ mode: z.enum(['single','group']), batch: z.string().optional(), size: count }).optional(),
-  requireReview: z.boolean().optional(), binding: z.looseObject({ change: z.string() }).optional(),
-  agyMode: z.string().optional(), warning: z.string().optional(), lastCheck: health.optional(),
-  model: z.string().optional(), effort: z.string().optional(), stamp: z.string().optional(),
-  child: count.optional(), childStamp: z.string().optional(), parent: id.optional(),
-  previous: id.optional(), rounds: count.optional(), reason: z.string().optional(),
-  evidence: z.string().optional(), end: z.string().optional(), references: z.string().optional(),
-  revision: z.string().optional(), snapshot: z.string().optional(), error: z.string().optional(),
+  id,
+  root: z.string(),
+  role: z.string(),
+  task: z.string(),
+  baseline: z.string(),
+  provider: z.string(),
+  fallback: z.string().nullable(),
+  readOnly: z.boolean(),
+  status: z.enum([
+    'running',
+    'review',
+    'done',
+    'failed',
+    'cancelled',
+    'rejected',
+    'superseded',
+    'accepted',
+    'closed',
+  ]),
+  start: z.string(),
+  pid: count,
+  attempts: count,
+  owns: strings.optional(),
+  args: strings.optional(),
+  criteria: strings.optional(),
+  allocation: z
+    .object({ mode: z.enum(['single', 'group']), batch: z.string().optional(), size: count })
+    .optional(),
+  requireReview: z.boolean().optional(),
+  binding: z.looseObject({ change: z.string() }).optional(),
+  agyMode: z.string().optional(),
+  warning: z.string().optional(),
+  lastCheck: health.optional(),
+  model: z.string().optional(),
+  effort: z.string().optional(),
+  stamp: z.string().optional(),
+  child: count.optional(),
+  childStamp: z.string().optional(),
+  parent: id.optional(),
+  previous: id.optional(),
+  rounds: count.optional(),
+  reason: z.string().optional(),
+  evidence: z.string().optional(),
+  end: z.string().optional(),
+  references: z.string().optional(),
+  revision: z.string().optional(),
+  snapshot: z.string().optional(),
+  error: z.string().optional(),
 })
 export type Job = z.infer<typeof receipt>
 
 function decode(value: unknown): Job {
   const legacy = typeof value === 'object' && value !== null && !('recordVersion' in value)
-  const data = legacy ? {
-    role: '', task: '', baseline: '', provider: '', fallback: null, readOnly: false,
-    start: '', attempts: 0, pid: 0, root: '', ...value,
-  } : value
+  const data = legacy
+    ? {
+        role: '',
+        task: '',
+        baseline: '',
+        provider: '',
+        fallback: null,
+        readOnly: false,
+        start: '',
+        attempts: 0,
+        pid: 0,
+        root: '',
+        ...value,
+      }
+    : value
   const j = receipt.parse(data)
   if (j.status === 'running' && (!j.root || !j.pid) && (!legacy || j.pid || j.child))
     throw Error('缺少进程身份')
@@ -87,7 +147,8 @@ export function scanJobs(r: Repo) {
 // All decisions about writes require a complete history. Display can report unreadable entries.
 export function jobs(r: Repo): Job[] {
   const { history, invalidRecords } = scanJobs(r)
-  if (invalidRecords.length) throw Error('任务记录损坏，无法确认当前任务，请核对 ' + invalidRecords.join(', '))
+  if (invalidRecords.length)
+    throw Error('任务记录损坏，无法确认当前任务，请核对 ' + invalidRecords.join(', '))
   return history
 }
 

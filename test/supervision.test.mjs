@@ -254,6 +254,7 @@ test('容量重试前回收上一轮专用临时目录和后台服务，保留�
   const j = await ready('busy')
   const previous = json(f(j.id + '.prior'))
   assert.equal(j.record().attempts, 2)
+  assert.deepEqual(j.record().attemptHistory.map(a => a.outcome), ['capacity', 'running'])
   assert.notEqual(j.child.tmp, previous.tmp)
   assert(!fs.existsSync(previous.tmp) && !live(previous.pid))
   j.finish()

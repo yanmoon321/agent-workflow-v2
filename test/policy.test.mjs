@@ -15,7 +15,10 @@ import { hook } from '../dist/docs.js'
 import { checkTask, backlog } from '../dist/policy.js'
 import { classify, snapshot, live } from '../dist/runtime.js'
 import { record } from '../dist/jobs.js'
-import { transition, run, worker, inspectJob } from '../dist/dispatch.js'
+import { transition } from '../dist/lifecycle.js'
+import { run } from '../dist/dispatch.js'
+import { worker } from '../dist/execution.js'
+import { inspectJob } from '../dist/monitor.js'
 
 async function fixture(t, preferences = {}, skip = false) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'flow-suite-')))

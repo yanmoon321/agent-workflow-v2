@@ -9,7 +9,8 @@ import os from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { cli, repo, git, hash, json, text, save, parse } from '../dist/workspace.js'
 import { config } from '../dist/config.js'
-import { worker, run } from '../dist/dispatch.js'
+import { run } from '../dist/dispatch.js'
+import { worker } from '../dist/execution.js'
 import { validateConfig } from '../dist/config.js'
 import { templates } from '../dist/workspace.js'
 import { hostHook } from '../dist/session.js'
@@ -110,7 +111,8 @@ test('通用内置派发须引用正式任务书，保留不可拆分说明并�
   install(r, 'init', [])
   const c = config(r.root)
   const task = Array.from({ length: 8 }, (_, i) => '- A' + (i + 1) + '：验证').join('\n')
-  const pre = (tool_name, tool_input) => hostHook(r, c, 'codex', { hook_event_name: 'PreToolUse', tool_name, tool_input }, true)
+  const pre = (tool_name, tool_input) =>
+    hostHook(r, c, 'codex', { hook_event_name: 'PreToolUse', tool_name, tool_input }, true)
   assert.equal(pre('spawn_agent', { message: task }).hookSpecificOutput.permissionDecision, 'deny')
   const ref = '.agent-workflow/tasks/dev.md'
   const message = '任务书：' + ref
@@ -207,6 +209,18 @@ test('离线模拟额度切换、容量重试、失败停止和报告复查', as
             : 'require("fs").writeFileSync(process.argv[process.argv.indexOf("-o")+1],"verified")'
       return [process.execPath, '-e', js, '--']
     })
+    const trace = parse(jobFile).attemptHistory
+    assert.deepEqual(
+      trace.map((a) => a.provider),
+      calls,
+    )
+    assert.deepEqual(
+      trace.map((a) => a.outcome),
+      scenario === 'quota' || scenario === 'capacity'
+        ? [scenario, 'ok']
+        : [scenario === 'error' || scenario === 'blocked' ? 'failed' : 'quota'],
+    )
+    assert.ok(trace.every((a) => a.start && a.end))
     if (['error', 'change', 'blocked', 'untracked'].includes(scenario)) {
       assert.equal(parse(jobFile).status, 'failed')
       assert.equal(calls.length, 1)
@@ -312,4 +326,45 @@ test('Windows 读取者短暂占用记录时原子替换仍能完成', { skip: p
     reader.stdin.end()
     await done
   }
+})
+
+test('计划与启动之间的授权变化要求重新派发，不能沿用新授权', async (t) => {
+  const { policyDigest } = await import('../dist/invocation.js')
+  const { baseline } = await import('../dist/policy.js')
+  const { record, put, readJob } = await import('../dist/jobs.js')
+  const { r, write } = setup(t)
+  install(r, 'init', [])
+  write('task.md', 'test')
+  const c = config(r)
+  const job = {
+    id: randomUUID(),
+    role: 'build',
+    task: 'task.md',
+    root: r.root,
+    provider: 'codex',
+    status: 'running',
+    attempts: 0,
+    pid: process.pid,
+    fallback: null,
+    readOnly: false,
+    start: new Date().toISOString(),
+    baseline: baseline(r, 'task.md'),
+  }
+  c.preferences.autoReview = !c.preferences.autoReview
+  job.policyDigest = policyDigest(c, job)
+  put(r, job)
+  let invoked = false
+  await worker(
+    r,
+    job.id,
+    () => {
+      invoked = true
+      throw Error('unexpected launch')
+    },
+    true,
+  )
+  const receipt = readJob(record(r, job.id))
+  assert.equal(invoked, false)
+  assert.equal(receipt.attempts, 0)
+  assert.match(receipt.error, /派发策略已变化/)
 })

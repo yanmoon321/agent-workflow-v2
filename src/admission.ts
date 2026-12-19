@@ -1,0 +1,40 @@
+import { active, jobs, type Job } from './jobs.js'
+import { disjoint, pendingConflict } from './ownership.js'
+import { missingReviews } from './verification.js'
+import { checkReferences, baseline } from './policy.js'
+import { snapshot } from './runtime.js'
+import { file, text, type Repo } from './workspace.js'
+import type { Config } from './schema.js'
+
+export function slots(r: Repo, c: Config, j: Job) {
+  const history = jobs(r)
+  if (!j.readOnly) {
+    const pending = pendingConflict(history, j.root, j.owns ?? [])
+    if (pending) throw Error('该范围已有待复验的派发任务 ' + pending.id + '。先核对报告，复验或退回。')
+  }
+  const running = history.filter((x) => x.id !== j.id && active(x))
+  if (running.some((x) => x.root === j.root && (!x.readOnly || !j.readOnly)))
+    throw Error('该 worktree 已有外部任务')
+  if (!j.readOnly && j.owns?.length)
+    for (const other of running) if (!other.readOnly && other.owns) disjoint(other.owns, j.owns)
+  if (running.filter((x) => x.provider === j.provider).length >= (c.providers[j.provider].limit ?? Infinity))
+    throw Error(j.provider + ' 并发已满')
+}
+export function canReview(r: Repo, c: Config, parent: Job, role: string) {
+  if (parent.readOnly || parent.binding || parent.root !== r.root) return false
+  return (
+    parent.status === 'review' ||
+    (parent.status === 'done' && missingReviews(parent, c.preferences, jobs(r)).has(role))
+  )
+}
+
+export function verifyReferences(r: Repo, j: Job, config?: Config) {
+  if (!j.readOnly && j.references) checkReferences(r, text(file(r.root, j.task)), j.references, config)
+}
+
+export function assertCurrent(r: Repo, j: Job) {
+  if (j.root !== r.root) throw Error('请在原任务 worktree 中执行')
+  verifyReferences(r, j)
+  if (!j.revision || baseline(r, j.task) !== j.revision || snapshot(r) !== j.snapshot)
+    throw Error('现场、任务书或分支变化，请重新核对后退回或关闭任务')
+}
