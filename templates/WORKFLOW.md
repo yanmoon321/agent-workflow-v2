@@ -57,7 +57,7 @@ agent-workflow run research a.md b.md --host <当前平台> --wait
 依据任务书复验交付，必要时复跑检查。证据不足先补验或退回。以下操作仅用于外部任务。
 
 - 在对应工作树执行 `agent-workflow done 编号`，按需附上原验收编号和实测结果。done 即完成。待补验时保留复查状态并说明缺口。
-- 返工用 `reject 编号 "问题"`，核对进程已停止及已有改动后用 `retry 编号`。完成前可补派已撤回的审查，完成后先退回实现任务。终止用 `close 编号 "原因"`。
+- 返工用 `reject 编号 "问题"`，核对进程已停止及已有改动后用 `retry 编号`。retry 沿用原派发参数，只传编号和宿主，不另加 --wait。完成前可补派已撤回的审查，完成后先退回实现任务。终止用 `close 编号 "原因"`。
 - 用 `status --active --json` 查未结任务，`status --recent 10 --json` 查近期记录。运行 `notes --changed` 查受影响模块，`backlog list` 查待办，按要求添加或关闭。复盘、纠错、精简规则分别读取 `reflect`、`correct`、`no-prose`。
 
 ## 长任务与收尾

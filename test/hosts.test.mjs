@@ -300,7 +300,10 @@ test('同步执行复用真实执行器进程，保留失败记录、禁止递�
   assert.equal(first.status, 'failed')
   assert.equal(first.attempts, 1)
   save(f('task.md'), 'A1 SECOND')
-  assert.match(aw('retry', first.id), /success second/)
+  assert.match(text(f('.agent-workflow/WORKFLOW.md')), /retry .*不另加 --wait/)
+  assert.match(call(['retry', first.id, '--host', 'codex', '--wait'], '', {}, 1), /retry 只接收原任务编号/)
+  assert.equal(parse(record(r, first.id)).status, 'failed')
+  assert.match(aw('retry', first.id, '--host', 'codex'), /success second/)
   const job = JSON.parse(aw('status', '--active', '--json')).jobs[0]
   assert.equal(job.previous, first.id)
   assert.equal(job.status, 'review')
