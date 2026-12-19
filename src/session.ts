@@ -1,3 +1,4 @@
+import { config } from './config.js'
 import { workerId, childSession } from './actor.js'
 import { handoffHint } from './handoff.js'
 import { active, byStart, displayedStatus, jobs, pending as isPending } from './jobs.js'
@@ -76,10 +77,12 @@ function deny(h: Host, reason: string) {
       }
   }
 }
-export function toolName(event: any) {
+function toolName(event: any) {
   return event.tool_name ?? event.toolName ?? event.toolCall?.name ?? event.tool
 }
-export function hostHook(r: Repo, c: Config, h: Host, i: any, legacy = false) {
+export function hostHook(r: Repo, c: Config | undefined, h: Host, i: any, legacy = false) {
+  // Standard read hooks need no provider discovery. Never skip legacy confirmation or write validation.
+  const settings = () => (c ??= config(r, launchTools(h).includes(toolName(i)) ? h : undefined))
   const ev = String(
     i.hook_event_name ?? i.hookEventName ?? i.eventName ?? i.event ?? i.trigger ?? '',
   ).toLowerCase()
@@ -88,18 +91,19 @@ export function hostHook(r: Repo, c: Config, h: Host, i: any, legacy = false) {
   const child = childSession(i)
   const worker = !!workerId() || child
   if (ev === 'sessionstart' || ev === 'agentspawn') {
+    settings()
     if (worker) return context(h, workerRule)
     try {
       observed(r, h)
     } catch {
       /* A read-only checkout can still receive instructions. */
     }
-    const prior = legacy ? (hook(r, c, i) as any)?.hookSpecificOutput?.additionalContext : ''
+    const prior = legacy ? (hook(r, settings(), i) as any)?.hookSpecificOutput?.additionalContext : ''
     const key = sessionKey(r, h, i)
     return context(
       h,
       [
-        briefing(r, c),
+        briefing(r, settings()),
         '小改用 agent-workflow assess ' + key + ' direct "目标" "预计工作" "理由" 文件...。',
         prior,
       ]
@@ -111,7 +115,7 @@ export function hostHook(r: Repo, c: Config, h: Host, i: any, legacy = false) {
     const name = toolName(i)
     if (launchTools(h).includes(name)) {
       if (worker) return deny(h, '执行者不得递归派发。请向主会话报告依赖。')
-      const reason = launchError(r, c, h, i)
+      const reason = launchError(r, settings(), h, i)
       if (reason) return deny(h, reason)
       if (!legacy) return {}
     }
@@ -119,14 +123,15 @@ export function hostHook(r: Repo, c: Config, h: Host, i: any, legacy = false) {
     if (
       shell &&
       worker &&
-      /(?:^|[;&|\r\n])\s*(?:&\s*)?(?:["']?[^\s"']*[\\/])?["']?agent-workflow(?:\.cmd|\.ps1)?["']?\s+(?:run|retry|assess)\b/i.test(
+      /(?:^|[;&|\r\n])\s*(?:&\s*)?(?:["']?[^\s"']*[\\/])?["']?agent-workflow(?:\.cmd|\.ps1)?["']?\s+(?:run|retry|assess|record|notes\s+--(?:set|connect))\b/i.test(
         shellCommand(toolArguments(i)),
       )
     )
-      return deny(h, '执行者不得递归派发或替主会话判断规模。')
+      return deny(h, '执行者不得递归派发或替主会话判断规模、维护项目记录。')
     if (toolNames.includes(name) || shell) {
       const intent = writeIntent(r, h, i, shell)
-      if (intent.skip) return legacy ? hook(r, c, i) : {}
+      if (intent.skip) return legacy ? hook(r, settings(), i) : {}
+      settings()
       const reason = locked(r.state, () => {
         const history = jobs(r)
         const running = history.filter((j) => j.root === r.root && active(j))
@@ -163,5 +168,5 @@ export function hostHook(r: Repo, c: Config, h: Host, i: any, legacy = false) {
       if (reason) return deny(h, reason)
     }
   }
-  return legacy ? hook(r, c, i) : {}
+  return legacy ? hook(r, settings(), i) : {}
 }

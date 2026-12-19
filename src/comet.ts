@@ -2,8 +2,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
-import { parse as yaml } from 'yaml'
-import { git, json, text } from './workspace.js'
+import { isDeepStrictEqual } from 'node:util'
+import { parse as yaml, parseDocument, isSeq } from 'yaml'
+import { file, git, json, text, type Repo } from './workspace.js'
 
 export const cometBin = fileURLToPath(import.meta.resolve('@rpamis/comet/bin/comet.js'))
 const pkg = path.resolve(cometBin, '../..')
@@ -46,4 +47,64 @@ export function guide(args: string[]) {
     return console.log(json({ version: cometVersion, language, topics: docs }))
   if (!Object.hasOwn(docs, topic)) throw Error('可用的官方指引 ' + Object.keys(docs).join(', '))
   process.stdout.write(fs.readFileSync(docs[topic]))
+}
+
+// Only the explicit deep lookup crosses the public Comet CLI boundary.
+export function searchLocal(r: Repo, task: string) {
+  const cfg = file(r.root, '.comet/config.yaml')
+  const project = fs.existsSync(cfg) ? yaml(text(cfg)) : null
+  if (!project || project.knowledge?.provider !== 'local')
+    throw Error('深查需要已配置的本地 Comet。请直接查项目文档。')
+  const includes = project.knowledge.local?.include
+  if (!Array.isArray(includes) || !includes.length)
+    console.warn('Comet 未追加项目文档，可按授权运行 notes --connect。')
+  const result = spawnSync(
+    process.execPath,
+    [cometBin, 'knowledge', 'query', '.', '--task', task, '--json'],
+    { cwd: r.root, encoding: 'utf8', windowsHide: true, timeout: 10000, maxBuffer: 1024 * 1024 },
+  )
+  if (result.status !== 0 || result.error) throw Error('Comet 深查未完成，请核对本地配置并直接查项目文档。')
+  const response = JSON.parse(result.stdout)
+  const rows: unknown = response.result?.results
+  if (
+    response.provider !== 'local' ||
+    !Array.isArray(rows) ||
+    rows.some((row) => typeof row?.source !== 'string' || typeof row?.content !== 'string')
+  )
+    throw Error('无法确认本地 Comet 结果，请核对项目文档')
+  if (response.diagnostics?.length || response.result.diagnostics?.length)
+    console.warn('Comet 检索有诊断信息，结果可能不完整。')
+  return rows.slice(0, 3) as { source: string; content: string }[]
+}
+
+// Opt-in only. No implicit project initialization, provider change or replacement of user lists.
+export function connectLocal(r: Repo, patterns: string[]) {
+  const name = '.comet/config.yaml'
+  const cfg = file(r.root, name)
+  if (!fs.existsSync(cfg)) throw Error('未接入 Comet，普通记录可直接使用')
+  const input = fs.readFileSync(cfg, 'utf8')
+  const doc = parseDocument(input)
+  const k = ['knowledge', 'local', 'include']
+  if (
+    doc.errors.length ||
+    doc.warnings.length ||
+    doc.get('schema') !== 'comet.project.v1' ||
+    doc.getIn(['knowledge', 'provider']) !== 'local'
+  )
+    throw Error('请先核对本地 Comet 项目配置，保留原设置')
+  const current = doc.getIn(k, true)
+  if (current !== undefined && !isSeq(current)) throw Error('请核对 knowledge.local.include 列表')
+  const before = doc.toJS({ maxAliasCount: 0 })
+  const existing: unknown[] = before.knowledge.local?.include ?? []
+  if (existing.some((item) => typeof item !== 'string')) throw Error('请核对已有知识来源')
+  const added = patterns.filter((p) => !existing.includes(p))
+  if (!added.length) return []
+  if (current) {
+    for (const p of added) doc.addIn(k, p)
+  } else doc.setIn(k, patterns)
+  const after = doc.toString({ lineWidth: 0 }).replace(/\n/g, input.includes('\r\n') ? '\r\n' : '\n')
+  before.knowledge.local ??= {}
+  before.knowledge.local.include = [...existing, ...added]
+  if (!isDeepStrictEqual(yaml(after), before)) throw Error('配置有其他变化，未保存')
+  return [{ name, before: input.replace(/^\uFEFF/, ''), after }]
 }

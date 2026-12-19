@@ -17,9 +17,9 @@ import { type Repo, repo, file, text } from './workspace.js'
 import { config } from './config.js'
 import { type Stage } from './schema.js'
 import { hostArg } from './host-context.js'
-import { launchTools, hostStatus } from './hosts.js'
-import { briefing, hostHook, toolName } from './session.js'
-import { backlog, template, handoffPrompt, notes, validate } from './docs.js'
+import { hostStatus } from './hosts.js'
+import { briefing, hostHook } from './session.js'
+import { backlog, template, handoffPrompt, validate } from './docs.js'
 import { install, ensureHost } from './install.js'
 import { check, worktree } from './git-workflow.js'
 import { run } from './dispatch.js'
@@ -37,7 +37,7 @@ async function main() {
       'guide [主题] | memory / knowledge <官方子命令> | comet <官方命令及参数>\n' +
         'agent-workflow init [--host ID] [--preset multi-role] [--config <YAML|JSON>] [--full] [--git-hooks] [--codex-hooks] [--comet [-- <comet init 参数>]] | update | uninstall | doctor | ensure [--host ID] [--json]\n' +
         'config show [--host ID] [--json] [--models [ID]] | set <键> <值> | unset <键> | role <名> <职责> [--readonly] | platform [名称] <JSON>\nhandoff [极短主题] | template TASK|HANDOFF|GUIDE | worktree <新分支> <路径> [起点] | status [--active] [--host ID] [--recent N] [--json] | run <角色> <任务书> [其他独立任务书...] [--readonly] [--host ID] [--platform ID] [--model ID] [--for <实现编号>] [--wait] [--require-review] [--dry-run]\n' +
-        'wait <ID> | done <ID> [证据] [--json] | reject/close <ID> <原因> | cancel <ID> --confirm | retry <ID>\nbacklog list/add/close | reflect | correct | no-prose | notes [模块|--changed] | validate guide|handoff [文件] | assess <会话编号> direct|extend <目标> <工作> <理由> <文件...> | check-task <任务书> | check-task --parallel --group 路径... --group 路径... | check <Git 钩子名>',
+        'wait <ID> | done <ID> [证据] [--json] | reject/close <ID> <原因> | cancel <ID> --confirm | retry <ID>\nbacklog list/add/close | reflect | correct | no-prose | recall [--deep] 路径或关键词 | record 模块主题 改动与原因 验证与缺口 | notes [模块|--changed|--connect|--set 模块 键 经验 [代码路径...]] | validate guide|handoff [文件] | assess <会话编号> direct|extend <目标> <工作> <理由> <文件...> | check-task <任务书> | check-task --parallel --group 路径... --group 路径... | check <Git 钩子名>',
     )
     return
   }
@@ -59,10 +59,8 @@ async function main() {
       console.log('{}')
       return
     }
-    // Resolving auto for a native launch must not depend on a separate CLI being installed.
     const host = h ?? 'codex'
-    const tool = toolName(event)
-    const out = hostHook(r, config(r, launchTools(host).includes(tool) ? host : undefined), host, event, !h)
+    const out = hostHook(r, undefined, host, event, !h)
     if (h === 'kiro' && typeof out !== 'string' && 'block' in out) {
       console.error(out.block)
       process.exitCode = 2
@@ -116,6 +114,17 @@ async function main() {
   }
   if (action === 'wait') return inspectJob(r, args[0])
   const c = config(r)
+  if (action === 'recall' || action === 'record' || action === 'notes') {
+    const { recall, recordWork, setNote, connectNotes, notes } = await import('./knowledge.js')
+    if (action === 'recall') return recall(r, args)
+    if (action === 'record') return recordWork(r, args)
+    if (args[0] === '--connect') {
+      if (args.length !== 1) throw Error('notes --connect 不接受其他参数')
+      return connectNotes(r)
+    }
+    if (args[0] === '--set') return setNote(r, c, args.slice(1))
+    return notes(r, c, args[0])
+  }
   if (action === 'handoff') {
     if (args.length) {
       const job = outstanding(r)
@@ -167,8 +176,6 @@ async function main() {
           ? fs.readFileSync(0, 'utf8')
           : '',
       )
-    case 'notes':
-      return notes(r, c, args[0])
     case 'validate': {
       const kind = args[0] as 'guide' | 'handoff'
       const target = args[1] || (kind === 'handoff' ? latest(r, c) : c.documents[kind])

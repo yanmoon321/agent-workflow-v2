@@ -31,6 +31,10 @@ flowchart TD
   Worker --> Jobs
   Done --> Jobs
   CLI --> Official[comet]
+  CLI --> Knowledge[knowledge 按需加载]
+  Knowledge --> Official
+  Knowledge --> Jobs
+  Knowledge --> Doc
 ```
 
 箭头表示主要调用方向。图中省略文件、身份与类型等公共依赖。完整导入表见下方。外部任务在本进程等待或通过 CLI 的内部 worker 命令启动，操作系统进程通信不会显示成 TypeScript 的 import 边。
@@ -48,7 +52,8 @@ flowchart TD
 | 任务书和并行归属 | policy 解析正式验收项、任务与引用摘要，size 管理规模提示，ownership 比较路径 | 原生并行以任务书分工，不建立额外记录。手动分组命令只比较路径。外部并行写入按工作树和归属互斥。外部写任务执行前后和复验时重新核验引用。审查不通过可退回和补审 |
 | 外部回执 | jobs 维护版本、读写、活动状态和历史异常。dispatch 建立任务，execution 记录结果，lifecycle 变更复验状态 | runtime/runs 中每个任务一份 JSON。旧版缺字段按旧协议解释，扩展字段保留。查询可报告坏文件，有授权意义的全量检查需要完整历史 |
 | 日志与进程 | attempt 管理每次执行的临时目录和进程作用域，monitor 采集每 20 分钟的活动信息，runtime 负责工作区摘要和进程核对 | 每次尝试单独记录日志和结果。额度不足可用备用平台，容量问题有限指数退避，工作区已变更不自动重派。孤立进程不凭 PID 盲目终止 |
-| 文档和确认 | docs 负责模板、索引、待办和校验。document-session 管理文档轮次。handoff 选择日期文件或固定路径 | 交接与任务回执分开，文档可能改变被复验的快照。保留明确交接请求，命令提醒未收尾任务。Comet 配置只用于选择文档根 |
+| 文档和确认 | docs 负责模板、待办、文档读取和校验。document-session 管理文档轮次。handoff 选择日期文件或固定路径 | 交接与任务回执分开，文档可能改变被复验的快照。保留明确交接请求，命令提醒未收尾任务。交接沿用 Comet 文档根 |
+| 项目历史与知识 | 主会话判断时机。knowledge 在派发锁内维护当前工作树的 worklog、AI-NOTES 路径索引和模块笔记 | 按需查标题和模块，保留原文。正式变更复用 Comet 归档。仅显式接入本地资料后由 Comet 索引，深查经官方命令 |
 | 外部集成 | comet 调用随包分发的官方 CLI，git-workflow 处理 Git 检查和工作树 | 外部系统各有状态和权限。工作流不代替登录，不自动合并、推送、发布或清理用户服务 |
 
 ## 生命周期与故障
@@ -87,11 +92,12 @@ stateDiagram-v2
 | 旧 JSON、平台旧称、YAML 注释和本地 CLI 启动差异 | 单向迁移到当前格式，读旧数据仍可用。保留 gpt、executor 等旧入口、Windows shim、原生与外部两种执行路径 |
 | 多处临时目录清理、宿主返回异常静默放行 | test/fixture.mjs 统一清理。OpenCode 读取仍可继续，受检查写入与命令在钩子异常时给出错误 |
 | 任务规模识别和验收项识别有不同匹配方式 | 规模检查计入行内项和引用，默认只提醒，显式阈值要求说明。验证证据用正式编号。直做扩大范围仍需复评 |
+| 原有笔记和新资料各自解析路径 | 旧 notes、路径变更检查、快查和增量维护共用 knowledge 模块。普通历史只记当次事实，跨任务结论在模块内按键维护 |
 | 统一收集真实模型结果或长驻数据库 | 未引入。当前交互需要本地可追踪、按需探测和离线工作，持久化沿用版本化文件 |
 
 ## 可执行约束和度量
 
-使用同一个 TypeScript 编译器统计生产源码。原版 25 个模块、4,999 行，最大文件 858 行，最长函数 285 行。本轮 42 个模块、5,255 行，最大文件 374 行，最长函数 155 行。按内部文件对去重，原版有 73 条运行时导入和 1 条运行时转发，本轮有 164 条运行时导入，较上一轮少 2 条。仅类型导入由 9 条增至 30 条。拆分增加了显式依赖和总代码量。保留这些模块的依据是独立的变化原因和行为契约。后续重点观察 dispatch、session 的扇出和 hosts、yaml-config 的变化范围。
+使用同一个 TypeScript 编译器统计生产源码。原版 25 个模块、4,999 行，最大文件 858 行，最长函数 285 行。本轮 43 个模块、5,586 行，最大文件 374 行，最长函数 162 行。按内部文件对去重，原版有 73 条运行时导入和 1 条运行时转发，本轮有 171 条运行时导入，较上一轮增加 7 条。仅类型导入由 9 条增至 30 条。拆分增加了显式依赖和总代码量。保留这些模块的依据是独立的变化原因和行为契约。后续重点观察 dispatch、session 的扇出和 hosts、yaml-config 的变化范围。
 
 运行 npm test 将先用 tsconfig 的严格模式编译，再执行包含反例的 test/architecture.test.mjs。禁止引入依赖环、CLI 反向依赖、领域规则直接访问 I/O、宿主钩子与外部执行互相导入、身份变量旁路和转发导出。CI 矩阵为 Windows 和 Linux 的 Node 22.18.0、24。AST 静态检查覆盖源码内 import、字面量动态加载及类型边。它不推导 shell、子进程、宿主回调和外部依赖内部的调用关系。
 
@@ -106,12 +112,12 @@ stateDiagram-v2
 | approval | workspace |  |
 | attempt | actor |  |
 | authority | actor, config, size, workspace | write-intent |
-| cli | actor, authority, comet, config, dispatch, docs, doctor, execution, git-workflow, handoff, host-context, hosts, install, job-query, jobs, lifecycle, monitor, ownership, policy, session, settings, setup, workspace, yaml-config | schema |
+| cli | actor, authority, comet, config, dispatch, docs, doctor, execution, git-workflow, handoff, host-context, hosts, install, job-query, jobs, knowledge, lifecycle, monitor, ownership, policy, session, settings, setup, workspace, yaml-config | schema |
 | comet | workspace |  |
 | config-view | config, models, providers, roles, size, workspace, yaml-config | schema |
 | config | providers, roles, schema, workspace, yaml-config | host-context |
 | dispatch | actor, admission, config, execution, invocation, jobs, monitor, ownership, policy, providers, roles, runtime, workspace | schema |
-| docs | workspace | schema |
+| docs | workspace |  |
 | doctor | comet, hosts, providers, roles | schema, workspace |
 | document-session | actor, approval, docs, handoff, workspace | schema |
 | execution | actor, admission, attempt, config, invocation, jobs, monitor, policy, providers, runtime, workspace | schema |
@@ -123,6 +129,7 @@ stateDiagram-v2
 | invocation | jobs, providers, workspace | schema |
 | job-query | handoff, jobs, monitor, workspace | schema |
 | jobs | providers, runtime, workspace |  |
+| knowledge | actor, comet, docs, jobs, workspace | schema |
 | lifecycle | actor, admission, dispatch, handoff, jobs, runtime, verification, workspace | schema |
 | managed-instructions | workspace | hosts |
 | models | providers, runtime | workspace |
@@ -134,7 +141,7 @@ stateDiagram-v2
 | roles |  | schema |
 | runtime | workspace |  |
 | schema |  |  |
-| session | actor, authority, docs, document-session, handoff, hosts, jobs, native, ownership, providers, roles, workspace, write-intent | host-context, schema |
+| session | actor, authority, config, docs, document-session, handoff, hosts, jobs, native, ownership, providers, roles, workspace, write-intent | host-context, schema |
 | settings | actor, config, config-view, providers, roles, workspace, yaml-config |  |
 | setup | config, providers, roles, yaml-config | schema, workspace |
 | size |  | schema |
