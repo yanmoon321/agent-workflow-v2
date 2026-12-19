@@ -1,16 +1,14 @@
 import fs from 'node:fs'
 import { hash, text, save } from './workspace.js'
-import { rule } from './docs.js'
 import type { Plan } from './hosts.js'
 
 const begin = '<!-- agent-workflow:start -->',
   end = '<!-- agent-workflow:end -->'
 const block = [
   begin,
-  '若收到执行者任务书或环境含 AGENT_WORKFLOW_WORKER，只做该任务，跳过下列主会话步骤。',
-  '主会话先读 .agent-workflow/WORKFLOW.md。每个新会话若尚未收到本项目派发提示，首次可写开发前主动运行 agent-workflow ensure --host <当前平台> --json（平台用 codex、agy、claude、gemini、copilot、cursor、kiro、qwen 或 opencode），接入当前平台并检查未完成任务。只读接手仅查 agent-workflow status --active --json。',
-  rule,
-  '未指定模型时沿用所选方式的默认设置。问分工时查 agent-workflow config show --json，查询模型按需加 --models。Comet 流程遵循官方技能。',
+  '执行者只处理收到的任务书。主会话先读 .agent-workflow/WORKFLOW.md，按用户要求和角色分工推进。Comet 遵循官方技能。',
+  '没有启动提示时，首次获准开发运行 agent-workflow ensure --host <当前平台> --json。只读接手仅查 agent-workflow status --active --json。',
+  '只读直接做，小改先 assess，扩围先复评。大任务按任务书派发。原生结果由宿主收取，仅外部任务复验后用 done。',
   end,
 ].join('\n')
 

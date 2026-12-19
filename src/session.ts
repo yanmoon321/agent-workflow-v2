@@ -25,12 +25,10 @@ export function briefing(r: Repo, c: Config) {
     .map((j) => j.id + ' ' + j.role + ' ' + displayedStatus(j))
   return [
     r.host ? rule.replaceAll('<当前平台>', r.host) : rule,
-    r.host
-      ? '本会话的 run、retry、config 命令均带 --host ' + r.host + '，临时指定执行平台才用 --platform。'
-      : '',
+    r.host ? 'run、retry、config 带 --host ' + r.host + '，仅临时指定用 --platform。' : '',
     handoffHint(r, c),
-    '阅读 .agent-workflow/WORKFLOW.md。使用 Comet 时遵循官方指引。',
-    '可用外部 CLI ' + (available.join(', ') || '未发现') + '。外部 CLI 的 build 执行平台 ' + route + '。',
+    '读 .agent-workflow/WORKFLOW.md。Comet 遵循官方技能。',
+    '可用外部 CLI ' + (available.join(', ') || '未发现') + '。build 执行平台 ' + route + '。',
     ...(process.platform === 'win32' ? ['Windows 命令可用 agent-workflow.cmd。'] : []),
     current.length
       ? '先查 agent-workflow status --active --json，避免重复派发。最近未结任务 ' + pending.join('，')
@@ -102,11 +100,7 @@ export function hostHook(r: Repo, c: Config, h: Host, i: any, legacy = false) {
       h,
       [
         briefing(r, c),
-        '本会话规模判断编号 ' +
-          key +
-          '。小改直接用 agent-workflow assess ' +
-          key +
-          ' direct "目标" "预计工作" "理由" 文件...。',
+        '小改用 agent-workflow assess ' + key + ' direct "目标" "预计工作" "理由" 文件...。',
         prior,
       ]
         .filter(Boolean)

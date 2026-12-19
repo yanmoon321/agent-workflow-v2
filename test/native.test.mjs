@@ -190,13 +190,28 @@ test('原生写入保留外部活动任务和待复验范围检查', (t) => {
 
 test('原生任务按任务书分工，无额外路径命令、租约或派发记录', (t) => {
   const { r, f, invoke, hook } = fixture(t)
-  const parent = JSON.stringify(hook({hookEventName: 'SessionStart', rootConversationId:'m', conversationId:'m'}))
-  assert.match(parent,/任务书/)
-  for(const s of [parent, text(f('AGENTS.md')),text(f('.agent-workflow/WORKFLOW.md'))])
-    assert.doesNotMatch(s,/check-task --parallel|git diff/)
-  save(f(task),'负责按钮配色，公共类型由接口任务维护。')
-  const before = fs.readdirSync(r.state, { recursive:true })
-  assert.deepEqual(invoke('invoke_subagent',{TypeName:'self',Prompt:message}),{})
-  assert.deepEqual(fs.readdirSync(r.state, { recursive:true }),before)
-  assert.deepEqual(jobs(r),[])
+  const parent = JSON.stringify(
+    hook({ hookEventName: 'SessionStart', rootConversationId: 'm', conversationId: 'm' }),
+  )
+  for (const rule of [
+    /任务书：/,
+    /角色：/,
+    /原生/,
+    /共享文件归属/,
+    /独占工作树/,
+    /assess [a-f0-9]{24} direct/,
+    /扩围/,
+    /禁止拆小/,
+    /Comet/,
+    /复验通过/,
+  ])
+    assert.match(parent, rule)
+  assert.equal(parent.match(/[a-f0-9]{24}/g).length, 1)
+  for (const s of [parent, text(f('AGENTS.md')), text(f('.agent-workflow/WORKFLOW.md'))])
+    assert.doesNotMatch(s, /check-task --parallel|git diff/)
+  save(f(task), '负责按钮配色，公共类型由接口任务维护。')
+  const before = fs.readdirSync(r.state, { recursive: true })
+  assert.deepEqual(invoke('invoke_subagent', { TypeName: 'self', Prompt: message }), {})
+  assert.deepEqual(fs.readdirSync(r.state, { recursive: true }), before)
+  assert.deepEqual(jobs(r), [])
 })
