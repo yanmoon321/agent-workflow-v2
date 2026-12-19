@@ -83,6 +83,7 @@ test('首次写入需要判断，多处小改可连续完成，新请求不能�
   assert.deepEqual(event(other), {})
   assert.deepEqual(event(other), {})
   assert.equal(event(large).decision, 'deny')
+  assert.equal(event({...small,turnId:'new-turn-same-text'}).decision,'deny')
   assert.equal(event({ ...small, conversationId: 'other' }).decision, 'deny')
   assert.equal(JSON.parse(aw('status', '--active', '--json')).total, 0)
   const data = text(path.join(r.state, 'assessments', id + '.json'))
