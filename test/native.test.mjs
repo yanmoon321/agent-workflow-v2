@@ -187,3 +187,16 @@ test('原生写入保留外部活动任务和待复验范围检查', (t) => {
   put(r, { ...j, status: 'closed' })
   assert.deepEqual(write(), {})
 })
+
+test('原生任务按任务书分工，无额外路径命令、租约或派发记录', (t) => {
+  const { r, f, invoke, hook } = fixture(t)
+  const parent = JSON.stringify(hook({hookEventName: 'SessionStart', rootConversationId:'m', conversationId:'m'}))
+  assert.match(parent,/任务书/)
+  for(const s of [parent, text(f('AGENTS.md')),text(f('.agent-workflow/WORKFLOW.md'))])
+    assert.doesNotMatch(s,/check-task --parallel|git diff/)
+  save(f(task),'负责按钮配色，公共类型由接口任务维护。')
+  const before = fs.readdirSync(r.state, { recursive:true })
+  assert.deepEqual(invoke('invoke_subagent',{TypeName:'self',Prompt:message}),{})
+  assert.deepEqual(fs.readdirSync(r.state, { recursive:true }),before)
+  assert.deepEqual(jobs(r),[])
+})

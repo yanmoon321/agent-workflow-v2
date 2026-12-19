@@ -64,7 +64,7 @@ npm install --global --offline --ignore-scripts ./agent-workflow-2.4.3.tgz
 
 主会话在满足用户要求和角色配置的方式中选用内置子代理或外部 CLI。可写或权限未知的子代理需要主会话编写的任务书。明确只读的轻量调研可以直接给出简短说明。内置任务由宿主管理，外部 CLI 的自动发现优先查找当前平台的命令。新项目在 `roles` 中集中配置各角色的执行平台、备用平台、模型和档位，详见[角色分工](docs/integrations.md#角色分工)。要调整分工，直接告诉 AI，例如“以后让本机的 Claude 做审查”。主会话按[项目协作指引](templates/WORKFLOW.md)查改配置并复核，无需每次选模型。
 
-主会话并行写入前自行传入每组负责路径进行检查，例如 `agent-workflow check-task --parallel --group src/a --group src/b`。串行任务无需执行。单次启动 Hook 只处理当前请求。以下命令用于外部 CLI。接手时可按任务编号找到对应的工作树、报告和返工记录。
+原生子代理依靠任务书约定职责、共享文件归属和依赖。Hook 只检查当前请求，结果由宿主收取。以下命令用于外部 CLI。接手时可按任务编号找到对应的工作树、报告和返工记录。
 
 ```sh
 agent-workflow run build tasks/change.md --wait
