@@ -7,7 +7,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { adapter, builtin, executable } from './providers.js'
 import { stopTree } from './runtime.js'
-import type { Repo } from './core.js'
+import type { Repo } from './workspace.js'
 
 type Model = { id: string; name?: string; efforts?: string[] }
 type CodexPage = {

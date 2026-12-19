@@ -1,21 +1,8 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import {
-  checkSize,
-  type Repo,
-  type Config,
-  file,
-  asset,
-  templates,
-  git,
-  hash,
-  json,
-  parse,
-  text,
-  meta,
-  save,
-  locked,
-} from './core.js'
+import { checkSize } from './size.js'
+import { type Repo, file, asset, templates, git, hash, json, parse, text, meta, save, locked } from './workspace.js'
+import { type Config } from './schema.js'
 
 function head(root: string) {
   try {

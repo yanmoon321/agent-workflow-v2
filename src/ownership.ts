@@ -1,5 +1,5 @@
 import * as path from 'node:path'
-import { file, repo, type Repo } from './core.js'
+import { file, repo, type Repo } from './workspace.js'
 
 // The coordinator supplies path groups directly. Never enumerate or open task files here.
 function literal(r: Repo, item: string) {

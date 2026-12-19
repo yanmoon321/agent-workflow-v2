@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Provider } from './core.js'
+export type Provider = string
 
 // Only local registrations can supply a command. Shared settings select an ID.
 export type Adapter = {

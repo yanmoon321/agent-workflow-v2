@@ -1,7 +1,8 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { parse } from 'yaml'
-import { asset, file, git, text, type Config, type Repo } from './core.js'
+import { asset, file, git, text, type Repo } from './workspace.js'
+import { type Config } from './schema.js'
 
 function directory(r: Repo, c: Config) {
   if (c.documents.handoffDir) {

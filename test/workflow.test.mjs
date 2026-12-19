@@ -1,4 +1,5 @@
-import { checkSize } from '../dist/core.js'
+import { data } from '../dist/yaml-config.js'
+import { checkSize } from '../dist/size.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
@@ -6,14 +7,16 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import os from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { cli, repo, git, hash, json, text, save, config, parse } from '../dist/core.js'
+import { cli, repo, git, hash, json, text, save, parse } from '../dist/workspace.js'
+import { config } from '../dist/config.js'
 import { worker, run } from '../dist/dispatch.js'
-import { validateConfig, templates } from '../dist/core.js'
+import { validateConfig } from '../dist/config.js'
+import { templates } from '../dist/workspace.js'
 import { hook, validate, notes } from '../dist/docs.js'
 import { install as originalInstall, check } from '../dist/install.js'
 
 function install(r, action, args) {
-  const c = parse(path.join(templates, 'config.yaml'))
+  const c = data(path.join(templates, 'config.yaml'))
   Object.assign(c.defaults, { platform: 'codex', fallback: 'agy' })
   originalInstall(r, action, [...args, '--full'], validateConfig(r.root, c))
 }

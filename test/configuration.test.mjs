@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { parse } from 'yaml'
-import { cli, git, json, text, save } from '../dist/core.js'
+import { cli, git, json, text, save } from '../dist/workspace.js'
 
 function projectFixture(t) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aw-yaml-')))
@@ -226,4 +226,13 @@ test('用户预设的角色展示实际模型、档位和备用平台，含自�
   const intro = aw('init', '--config', f('team.yaml'))
   assert.match(intro, /review \| 独立审查与复验 \| 是 \| codex[^|]*\| custom \| medium \| agy/)
   assert.match(intro, /api \| 接口实现 \| 否 \| agy[^|]*\| 平台默认 \| 平台默认 \| 无/)
+})
+
+test('本机 schema 与运行时一致，写入模式只对 agy 开放', async () => {
+  const { localSchema, jsonSchema } = await import('../dist/schema.js')
+  const providers = JSON.parse(jsonSchema(true)).properties.providers
+  assert.equal(localSchema.safeParse({ providers: { codex: { mode: 'auto' } } }).success, false)
+  assert.equal(localSchema.safeParse({ providers: { agy: { mode: 'auto' }, other: { limit: 3 } } }).success, true)
+  assert.ok(providers.properties.agy.properties.mode)
+  assert.ok(!providers.additionalProperties.properties.mode)
 })

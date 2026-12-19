@@ -1,4 +1,4 @@
-import type { Config } from './core.js'
+import type { Config } from './schema.js'
 
 // These are planning thresholds, not limits on parallelism or on deliverable size.
 export const thresholds = { maxCriteria: 8, maxFiles: 10 }

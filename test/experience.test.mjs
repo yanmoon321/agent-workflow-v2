@@ -4,7 +4,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import os from 'node:os'
 import { execFileSync } from 'node:child_process'
-import { cli } from '../dist/core.js'
+import { cli } from '../dist/workspace.js'
 import { cometBin, cometVersion } from '../dist/comet.js'
 for (const lang of ['en', 'zh-CN']) test('按项目语言原样读取官方技能及所有参考文档 ' + lang, (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-guide-'))

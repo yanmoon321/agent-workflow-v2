@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { createHash } from 'node:crypto'
-import { git, runtimeDir, type Repo } from './core.js'
+import { git, runtimeDir, type Repo } from './workspace.js'
 
 export function stamp(pid: number) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return ''

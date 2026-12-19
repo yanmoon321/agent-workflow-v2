@@ -1,6 +1,6 @@
 import * as path from 'node:path'
-import { file, hash, json, type Repo } from './core.js'
-import type { Host } from './hosts.js'
+import { file, hash, json, type Repo } from './workspace.js'
+import type { Host } from './host-context.js'
 
 const first = (...values: unknown[]) => values.find((v): v is string => typeof v === 'string' && !!v.trim())
 

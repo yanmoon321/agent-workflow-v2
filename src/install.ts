@@ -8,9 +8,9 @@ import {
   readLocal,
   saveLocal,
 } from './yaml-config.js'
-import { jsonSchema } from './schema.js'
-import type { Host } from './hosts.js'
-import { hostArg, hosts, hostStatus, syncHost, shells, toolNames } from './hosts.js'
+import type { Host } from './host-context.js'
+import { hostArg, hosts } from './host-context.js'
+import { hostStatus, syncHost, shells, toolNames } from './hosts.js'
 import { snapshot } from './runtime.js'
 import { active, jobs, pending } from './jobs.js'
 import { rule } from './session.js'
@@ -18,24 +18,9 @@ import { introduce } from './settings.js'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import {
-  roleDefaults,
-  type Repo,
-  type Stage,
-  type Config,
-  config,
-  stages,
-  file,
-  git,
-  text,
-  parse,
-  hash,
-  save,
-  json,
-  meta,
-  locked,
-  templates,
-} from './core.js'
+import { roleDefaults, config } from './config.js'
+import { type Repo, file, git, text, parse, hash, save, json, meta, locked, templates } from './workspace.js'
+import { type Stage, type Config, stages, jsonSchema } from './schema.js'
 
 const events = ['PreCompact', 'UserPromptSubmit', 'Stop', 'SubagentStart', 'PreToolUse', 'SessionStart']
 const cmd = 'agent-workflow hook'

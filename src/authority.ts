@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { config, file, hash, json, locked, parse, save, type Repo } from './core.js'
+import { config } from './config.js'
+import { file, hash, json, locked, parse, save, type Repo } from './workspace.js'
 import { thresholds } from './size.js'
 import type { WriteIntent } from './write-intent.js'
 

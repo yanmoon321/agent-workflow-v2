@@ -1,5 +1,6 @@
 import fs from 'node:fs'
-import { file, json, type Config, type Repo } from './core.js'
+import { file, json, type Repo } from './workspace.js'
+import { type Config } from './schema.js'
 import { latest } from './handoff.js'
 import { byStart, displayedStatus, processState, pending, record, report, scanJobs } from './jobs.js'
 import { checkMessage, lastActivity } from './monitor.js'

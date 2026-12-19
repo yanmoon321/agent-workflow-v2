@@ -22,6 +22,7 @@ const route = z.strictObject({
 })
 const scoped = z.union([option, z.strictObject({ platform: id, value: option })]).optional()
 const limits = z.strictObject({ limit: positive.optional() })
+const agyOptions = limits.extend({ mode: z.enum(['inherit', 'auto', 'accept-edits']).optional() })
 const guards = z.strictObject({
   maxCriteria: positive.nullable().optional(),
   maxFiles: positive.nullable().optional(),
@@ -76,9 +77,29 @@ export const localSchema = z
     roles: z.record(roleName, route.extend({ model: scoped, effort: scoped })),
     guards,
     preferences: reminders,
-    providers: z.record(id, limits.extend({ mode: z.enum(['inherit', 'auto', 'accept-edits']).optional() })),
+    providers: z.object({ agy: agyOptions.optional() }).catchall(limits)
+      .refine((obj) => Object.keys(obj).every((k) => id.safeParse(k).success), '无效平台名'),
   })
   .partial()
+
+// Parsed files may omit preferences and timeout. Effective settings have both.
+const effective = projectSchema.extend({
+  defaults: defaults.extend({ timeoutMinutes: defaults.shape.timeoutMinutes.unwrap() }),
+  providers: z.record(id, agyOptions),
+  preferences: projectSchema.shape.preferences.required(),
+})
+export type Config = z.infer<typeof effective>
+export type Route = Config['roles'][string]
+export type Stage = keyof Config['checks']
+export const stages = projectSchema.shape.checks.keyof().options
+
+export function checkEffective(value: Config) {
+  const result = effective.safeParse(value)
+  if (!result.success) {
+    const issue = result.error.issues[0]
+    throw Error('配置无效 ' + issue.path.join('.') + ' ' + issue.message)
+  }
+}
 
 export function jsonSchema(local = false) {
   return (

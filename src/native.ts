@@ -1,8 +1,10 @@
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { file, roleReadOnly, text, type Config, type Repo } from './core.js'
-import type { Host } from './hosts.js'
+import { file, text, type Repo } from './workspace.js'
+import { roleReadOnly } from './config.js'
+import { type Config } from './schema.js'
+import type { Host } from './host-context.js'
 import { checkTask } from './policy.js'
 import { toolArguments } from './write-intent.js'
 

@@ -2,7 +2,8 @@ import { latest, handoffHint } from './handoff.js'
 import { childSession, launchError } from './native.js'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { file, asset, git, hash, json, meta, parse, save, text, type Repo, type Config } from './core.js'
+import { file, asset, git, hash, json, meta, parse, save, text, type Repo } from './workspace.js'
+import { type Config } from './schema.js'
 
 type Kind = 'guide' | 'handoff'
 const template = (r: Repo, k: Kind) => text(asset(r.root, 'templates/' + k.toUpperCase() + '.md'))

@@ -1,4 +1,4 @@
-import type { Config } from './core.js'
+import type { Config } from './schema.js'
 import type { Job } from './jobs.js'
 
 type Preferences = Config['preferences']

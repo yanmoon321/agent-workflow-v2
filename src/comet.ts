@@ -3,7 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { parse as yaml } from 'yaml'
-import { git, json, text } from './core.js'
+import { git, json, text } from './workspace.js'
 
 export const cometBin = fileURLToPath(import.meta.resolve('@rpamis/comet/bin/comet.js'))
 const pkg = path.resolve(cometBin, '../..')

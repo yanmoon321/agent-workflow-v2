@@ -1,7 +1,7 @@
 import { disjoint, inWorktree, ownership, pendingConflict } from './ownership.js'
 import { platformId } from './yaml-config.js'
 import { active, cancelFile, folder, jobs, put, readJob, record, report, workerLost, type Job } from './jobs.js'
-import { executable, builtin, parameters } from './providers.js'
+import { executable, builtin, parameters, type Provider } from './providers.js'
 export { executable }
 import { stamp, live, stopTree, classify, snapshot } from './runtime.js'
 import { missingReviews, verifyProof } from './verification.js'
@@ -13,23 +13,9 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import {
-  cli,
-  config,
-  repo,
-  roleFallback,
-  roleReadOnly,
-  asset,
-  file,
-  hash,
-  json,
-  locked,
-  save,
-  text,
-  type Repo,
-  type Config,
-  type Provider,
-} from './core.js'
+import { cli, repo, asset, file, hash, json, locked, save, text, type Repo } from './workspace.js'
+import { config, roleFallback, roleReadOnly } from './config.js'
+import { type Config } from './schema.js'
 
 function slots(r: Repo, c: Config, j: Job) {
   const history = jobs(r)

@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
-import { cli as original, git, save, text } from '../dist/core.js'
+import { cli as original, git, save, text } from '../dist/workspace.js'
 import { live } from '../dist/runtime.js'
 
 const cli = process.env.AW_CLI ?? original

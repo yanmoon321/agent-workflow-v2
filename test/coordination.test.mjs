@@ -5,10 +5,11 @@ import path from 'node:path'
 import os from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { repo, git, save, text, json, config, parse } from '../dist/core.js'
+import { repo, git, save, text, json, parse } from '../dist/workspace.js'
+import { config } from '../dist/config.js'
 import { assess } from '../dist/authority.js'
 import { hostHook } from '../dist/session.js'
-import { hosts } from '../dist/hosts.js'
+import { hosts } from '../dist/host-context.js'
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url))
 function fixture(t) {

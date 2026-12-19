@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { spawnSync } from 'node:child_process'
-import { cli } from '../dist/core.js'
+import { cli } from '../dist/workspace.js'
 import { cometBin } from '../dist/comet.js'
 
 function fixture(t) {

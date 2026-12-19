@@ -1,5 +1,6 @@
 import { thresholds } from './size.js'
 import {
+  data,
   readLocal,
   saveLocal,
   projectYaml,
@@ -13,30 +14,16 @@ import {
 } from './yaml-config.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import {
-  type Repo,
-  type Provider,
-  asset,
-  config,
-  resolveConfig,
-  roleReadOnly,
-  type Config,
-  roleDefaults,
-  roleFallback,
-  validateConfig,
-  locked,
-  json,
-  parse,
-  save,
-  file,
-  meta,
-} from './core.js'
+import { type Repo, asset, locked, json, save, file, meta } from './workspace.js'
+import { config, resolveConfig, roleReadOnly, roleDefaults, roleFallback, validateConfig } from './config.js'
+import { type Config } from './schema.js'
 import {
   builtin,
   capabilities as describe,
   detected,
   registered,
   validName,
+  type Provider,
   validateAdapter,
 } from './providers.js'
 
@@ -102,7 +89,7 @@ export async function settings(r: Repo, args: string[]) {
       if ((op === 'platform' || op === 'executor') && key && !rest.length) {
         const id = value ? key : 'generic'
         if (!validName(id) || builtin(id)) throw Error('自定义名称无效或与内置平台冲突 ' + id)
-        const spec = validateAdapter(parse(value ?? key))
+        const spec = validateAdapter(data(value ?? key) as Parameters<typeof validateAdapter>[0])
         if (id === 'generic') save(path.join(r.state, 'executor.json'), json(spec))
         else save(path.join(r.state, 'executors.json'), json({ ...registered(r.state), [id]: spec }))
         return
