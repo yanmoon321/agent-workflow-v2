@@ -2,7 +2,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { file, text, type Repo } from './workspace.js'
-import { roleReadOnly } from './config.js'
+import { rolePolicy } from './roles.js'
 import { type Config } from './schema.js'
 import type { Host } from './host-context.js'
 import { checkTask } from './policy.js'
@@ -38,12 +38,11 @@ function verify(r: Repo, c: Config, host: Host, spec: any) {
   if (roles.length > 1 || tasks.length > 1) throw Error('每次子任务仅指定一个角色和一份任务书。')
   const name = roles[0] ?? (readOnly ? 'research' : 'build')
   if (!Object.hasOwn(c.roles, name)) throw Error('未知角色 ' + name)
-  const role = c.roles[name]
-  const platform = role.platform ?? c.defaults.platform
+  const role = rolePolicy(c, name)
+  const { platform } = role
   if (platform !== 'auto' && platform !== host)
     throw Error(name + ' 指定平台 ' + platform + '，请按角色配置使用对应 CLI。')
-  if (roleReadOnly(name, role) && !readOnly)
-    throw Error(name + ' 要求只读，请使用宿主明确只读的子代理或只读 CLI。')
+  if (role.readOnly && !readOnly) throw Error(name + ' 要求只读，请使用宿主明确只读的子代理或只读 CLI。')
   const model = spec.Model ?? spec.model
   const required = role.model || (c.guards.requireModel && c.preferences.nativeModel)
   if (

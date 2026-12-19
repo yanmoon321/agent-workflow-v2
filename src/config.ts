@@ -1,24 +1,12 @@
+import { rolePolicy } from './roles.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Host } from './host-context.js'
 import { readProject, readLocal, data, templateYaml, localTree } from './yaml-config.js'
 import { builtin, firstDetected, providerNames, validName } from './providers.js'
 import { file, meta, repo, type Repo } from './workspace.js'
-import { checkEffective, type Config, type Route } from './schema.js'
+import { checkEffective, type Config } from './schema.js'
 
-export const roleReadOnly = (name: string, role: Route) =>
-  Boolean(role.readOnly || name === 'review' || name === 'final')
-export const roleDefaults = { platform: null, fallback: '', model: '', effort: '' } as const
-
-// An empty role fallback inherits the project setting. Explicit null opts out, as in older configs.
-export function roleFallback(defaults: Config['defaults'], role: Route) {
-  const inherited = role.fallback === undefined || role.fallback === ''
-  const selected = inherited ? defaults.fallback : role.fallback
-  return {
-    inherited,
-    provider: selected === (role.platform ?? defaults.platform) ? null : (selected ?? null),
-  }
-}
 export function config(root: string | Repo, nativeHost?: Host): Config {
   const r = typeof root === 'string' ? repo(root) : root
   return resolveConfig(r, readLocal(r), nativeHost)
@@ -59,7 +47,7 @@ export function resolveConfig(r: Repo, overrides: Record<string, unknown>, nativ
   c.defaults.platform = current(c.defaults.platform)
   for (const [name, role] of Object.entries(c.roles)) {
     // A role's model and effort belong to the CLI they were configured for.
-    const id = role.platform ?? c.defaults.platform
+    const id = rolePolicy(c, name).platform
     for (const key of ['model', 'effort'] as const) {
       const local = overrides['roles.' + name + '.' + key]
       if (id !== original[name] && typeof local !== 'string') delete role[key]

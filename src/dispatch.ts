@@ -6,11 +6,12 @@ import { workerId, workerEnv } from './actor.js'
 import { disjoint, inWorktree, ownership } from './ownership.js'
 import { platformId } from './yaml-config.js'
 import { folder, put, readJob, record, type Job } from './jobs.js'
-import { executable, builtin, parameters } from './providers.js'
+import { executable, builtin } from './providers.js'
 import { stamp } from './runtime.js'
 import { baseline, checkTask, criteria } from './policy.js'
 import { cli, file, hash, json, locked, text, type Repo } from './workspace.js'
-import { config, roleFallback, roleReadOnly } from './config.js'
+import { config } from './config.js'
+import { rolePolicy } from './roles.js'
 import { type Config } from './schema.js'
 import { slots, canReview, verifyReferences, assertCurrent } from './admission.js'
 import { command, policyDigest } from './invocation.js'
@@ -30,13 +31,13 @@ function planJob(
 ): Plan {
   const args = [...invocation]
   let parent: Job | undefined
-  const route = c.roles[role],
+  const route = rolePolicy(c, role),
     id = randomUUID()
-  let provider = route.platform ?? c.defaults.platform,
+  let provider = route.platform,
     model = route.model,
     effort = route.effort
-  let fallback = roleFallback(c.defaults, route).provider
-  let readOnly = !!previous?.readOnly || roleReadOnly(role, route),
+  let fallback = route.fallback.provider
+  let readOnly = !!previous?.readOnly || route.readOnly,
     requireReview = false,
     dry = false
   let explicit: string | undefined
@@ -70,7 +71,7 @@ function planJob(
   if (provider === 'auto')
     throw Error('未检测到外部执行平台，请主会话核对原生子代理和角色要求，再按项目指引处理')
   if (!readOnly && c.preferences.crossReview.includes(role)) {
-    const reviewer = c.roles.review?.platform ?? c.defaults.platform
+    const reviewer = rolePolicy(c, 'review').platform
     if (!c.roles.review || reviewer === provider)
       throw Error('项目要求跨平台复查，请先配置可用的 review 平台')
     if (!dry) executable(reviewer, r.state)
@@ -125,8 +126,7 @@ function planJob(
   // A preview may run without a local built-in binary. Static policy is identical.
   if (!dry) {
     job.policyDigest = policyDigest(c, job)
-    executable(provider, r.state)
-    parameters(provider, r.state, readOnly, job.model, job.effort)
+    command(r, c, job, '<report>')
   }
   return { tree: r, settings: c, job, previous }
 }
@@ -158,7 +158,7 @@ export function run(r: Repo, c: Config, role: string, task: string, flags: strin
   const group = tasks.length > 1
   const dry = args.includes('--dry-run')
   const wait = args.includes('--wait')
-  const writeGroup = group && !args.includes('--readonly') && !roleReadOnly(role, c.roles[role])
+  const writeGroup = group && !args.includes('--readonly') && !rolePolicy(c, role).readOnly
   if (group && (args.includes('--for') || previous)) throw Error('关联复查与重派按原编号单独执行')
   const targets = tasks.map((item) => (writeGroup ? inWorktree(r, item) : { tree: r, task: item }))
   if (writeGroup && new Set(targets.map((item) => item.tree.root)).size !== tasks.length)
@@ -173,7 +173,7 @@ export function run(r: Repo, c: Config, role: string, task: string, flags: strin
   const scopes: string[][] = []
   const plans = targets.map(({ tree, task }) => {
     const settings = writeGroup ? config(tree) : c
-    if (writeGroup && (!settings.roles[role] || roleReadOnly(role, settings.roles[role])))
+    if (writeGroup && (!settings.roles[role] || rolePolicy(settings, role).readOnly))
       throw Error('各工作树须有相同的可写角色')
     const plan = planJob(tree, settings, role, task, invocation, previous, allocation)
     if (writeGroup) {

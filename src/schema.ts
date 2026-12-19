@@ -76,8 +76,10 @@ export const localSchema = z
     defaults: defaults.partial(),
     roles: z.record(roleName, route.extend({ model: scoped, effort: scoped })),
     guards,
-    preferences: reminders,
-    providers: z.object({ agy: agyOptions.optional() }).catchall(limits)
+    preferences: reminders.extend({ autoReview: z.literal(false).optional() }),
+    providers: z
+      .object({ agy: agyOptions.optional() })
+      .catchall(limits)
       .refine((obj) => Object.keys(obj).every((k) => id.safeParse(k).success), '无效平台名'),
   })
   .partial()
@@ -89,7 +91,6 @@ const effective = projectSchema.extend({
   preferences: projectSchema.shape.preferences.required(),
 })
 export type Config = z.infer<typeof effective>
-export type Route = Config['roles'][string]
 export type Stage = keyof Config['checks']
 export const stages = projectSchema.shape.checks.keyof().options
 

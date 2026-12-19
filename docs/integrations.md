@@ -140,3 +140,9 @@ agent-workflow config role database "核查迁移和回滚" --readonly
 只声明程序实际支持的参数。省略 readOnlyArgs 时不能派只读任务。仅当程序自身已经保证只读时才可声明空数组。通用适配器提供进程参数和执行后的工作区变化检查，操作系统隔离取决于所选程序。不要将密钥写到参数、项目配置或任务书中。只对可信项目启用自定义 Git 检查和钩子。
 
 执行平台通过标准输出返回报告。主会话按任务书核对实际结果。
+
+### 配置来源与执行权限
+
+`config show --json` 的 `capabilities[].readOnly` 表示工作流能否发出只读任务。`readOnlyMode` 说明采用的约束。Codex 使用 `sandbox-argument`，带只读参数的内置平台使用 `cli-arguments`，Kiro 使用 `workspace-check` 检查结束时的工作区。自定义平台的 `adapter-declared` 依赖用户声明，`unsupported` 表示未提供只读参数。工作区摘要只能发现覆盖范围内的变化。
+
+共享项目启用 `preferences.autoReview` 时，Codex 写入任务沿用原自动审批参数。执行 `agent-workflow config set preferences.autoReview false` 可在本机当前项目拒绝自动审批，关联工作树共享这一选择。只允许本机关闭，`config unset preferences.autoReview` 恢复继承。计划与后台启动之间如果角色、审批、时限或重试策略变化，任务会暂停在失败状态，请先核对配置再重派。

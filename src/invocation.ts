@@ -10,10 +10,7 @@ function rolePrompt(root: string, role: string) {
   return fs.existsSync(p) ? text(p).trim() : '遵循任务书的角色要求'
 }
 export function command(r: Repo, c: Config, j: Job, out: string, launcher: Launcher = executable) {
-  const p = j.provider,
-    provider = c.providers[p]
-  const model = j.model,
-    effort = j.effort
+  const p = j.provider
   const instruction = [c.roles[j.role].description, rolePrompt(j.root, j.role)].filter(Boolean).join('。')
   const prompt =
     '你是执行者，跳过主会话的接手、接入和派发步骤。角色 ' +
@@ -35,26 +32,16 @@ export function command(r: Repo, c: Config, j: Job, out: string, launcher: Launc
       ? '非交互模式。文件读写优先使用内置文件工具。仅在任务确实需要且已获许可时执行终端命令，遇到权限限制说明缺失证据，不得自行越权。'
       : '') +
     '无法执行时首行必须是 [BLOCKED]，自测失败用 [FAILED]。'
-  const state = r.state
-  const args = launcher(p, state)
-  if (p === 'codex') {
-    args.push(
-      'exec',
-      '--ephemeral',
-      ...(!j.readOnly && c.preferences.autoReview
-        ? ['--approve-for-me']
-        : ['-s', j.readOnly ? 'read-only' : 'workspace-write']),
-      '-C',
-      j.root,
-      '-o',
-      out,
-    )
-  } else if (p === 'agy') {
-    const mode = j.readOnly ? 'plan' : (provider.mode ?? 'inherit')
-    args.push('--sandbox')
-    if (!j.readOnly && mode !== 'inherit') args.push('--mode', mode)
-  }
-  return [...args, ...parameters(p, state, j.readOnly, model, effort), prompt]
+  const args = parameters(p, r.state, {
+    root: j.root,
+    output: out,
+    readOnly: j.readOnly,
+    model: j.model,
+    effort: j.effort,
+    autoReview: c.preferences.autoReview,
+    agyMode: c.providers.agy.mode,
+  })
+  return [...launcher(p, r.state), ...args, prompt]
 }
 
 // Refuse to expand permissions or silently change timeouts between planning and worker startup.

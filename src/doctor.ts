@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { adapter, builtin, executable } from './providers.js'
 import { cometVersion, cometBin } from './comet.js'
 import { codexDiagnostics, hostStatus } from './hosts.js'
-import { roleReadOnly } from './config.js'
+import { rolePolicy } from './roles.js'
 import type { Repo } from './workspace.js'
 import type { Config } from './schema.js'
 
@@ -39,9 +39,10 @@ export function doctor(r: Repo, c: Config) {
         console.log(p, spec.executable)
         if (
           !spec.readOnlyArgs &&
-          Object.entries(c.roles).some(
-            ([name, x]) => (x.platform ?? c.defaults.platform) === p && roleReadOnly(name, x),
-          )
+          Object.keys(c.roles).some((name) => {
+            const role = rolePolicy(c, name)
+            return role.platform === p && role.readOnly
+          })
         )
           issues.push(p + ' 缺少 readOnlyArgs')
         continue

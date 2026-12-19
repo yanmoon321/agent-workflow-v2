@@ -11,6 +11,7 @@ import { type Config } from './schema.js'
 import { covers, pendingConflict } from './ownership.js'
 import { sessionKey, shellCommand, toolArguments, writeIntent } from './write-intent.js'
 import { coordinate, coordinationPath } from './authority.js'
+import { rolePolicy } from './roles.js'
 import { detected } from './providers.js'
 
 export const rule = text(path.join(templates, 'WORKFLOW.md'))
@@ -19,7 +20,7 @@ export const rule = text(path.join(templates, 'WORKFLOW.md'))
   .trim()
 export const workerRule = '你是执行者，只执行收到的任务书，跳过主会话的接手、接入与派发步骤。'
 export function briefing(r: Repo, c: Config) {
-  const route = c.roles.build?.platform ?? c.defaults.platform
+  const route = rolePolicy(c, 'build').platform
   const available = detected(r.state)
   const current = jobs(r).filter((j) => j.root === r.root && isPending(j))
   const pending = current

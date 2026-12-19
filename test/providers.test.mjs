@@ -545,3 +545,22 @@ test('doctor 区分标准双事件、扩展六事件和缺失事件', (t) => {
   write(f, JSON.stringify(obj))
   assert.match(fail('doctor'), /缺少 Hook Stop/)
 })
+
+test('平台能力区分只读参数与约定，提醒可显式关闭，本机能拒绝项目自动审批', (t) => {
+  const { aw, fail, show, root } = fixture(t, ['codex','kiro'])
+  const file = path.join(root,'.agent-workflow/config.yaml')
+  const input = fs.readFileSync(file,'utf8')
+  fs.writeFileSync(file, input.replace(/autoReview: false/, 'autoReview: true'))
+  const build = () => JSON.parse(aw('run','build','task.md','--dry-run','--platform','codex')).command
+  assert.ok(build().includes('--approve-for-me'))
+  const modes = Object.fromEntries(show().capabilities.map(c => [c.provider,c.readOnlyMode]))
+  assert.equal(modes.codex,'sandbox-argument')
+  assert.equal(modes.kiro,'workspace-check')
+  aw('config','set','preferences.stallMinutes','null')
+  assert.equal(show().preferences.stallMinutes,null)
+  aw('config','set','preferences.autoReview','false')
+  assert.ok(!build().includes('--approve-for-me'))
+  assert.match(fail('config','set','preferences.autoReview','true'),/autoReview/)
+  aw('config','unset','preferences.autoReview')
+  assert.ok(build().includes('--approve-for-me'))
+})
