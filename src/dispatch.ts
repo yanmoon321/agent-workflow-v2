@@ -4,7 +4,8 @@ import { latest } from './handoff.js'
 import { executable, builtin, parameters } from './providers.js'
 export { executable }
 import { stamp, live, stopTree, classify, snapshot } from './runtime.js'
-import { checkTask } from './policy.js'
+import { missingReviews, verifyProof } from './verification.js'
+import { baseline, checkTask, checkReferences, criteria } from './policy.js'
 import { startAttempt } from './attempt.js'
 import { attemptLog, checkMessage, lastActivity, monitor, type HealthCheck } from './monitor.js'
 import { spawn } from 'node:child_process'
@@ -20,7 +21,6 @@ import {
   roleReadOnly,
   asset,
   file,
-  git,
   hash,
   json,
   locked,
@@ -216,20 +216,6 @@ function command(c: Config, j: Job, out: string, launcher: Launcher = executable
   }
   return [...args, ...parameters(p, state, j.readOnly, model, effort), prompt]
 }
-function head(root: string) {
-  try {
-    return git(root, 'rev-parse', '--verify', 'HEAD')
-  } catch {
-    return 'unborn'
-  }
-}
-const baseline = (r: Repo, task: string) =>
-  hash(json([text(file(r.root, task)), head(r.root), git(r.root, 'branch', '--show-current')]))
-function criteria(content: string) {
-  return Array.from(
-    new Set([...content.matchAll(/^\s*(?:[-*]\s*)?(A\d+)[：: ]/gim)].map((m) => m[1].toUpperCase())),
-  )
-}
 // Preflight the whole group before launching anything. Workers keep the existing
 // run/wait protocol and independent reports. No global scheduler or model overrides.
 type Member = { tree: Repo; task: string; settings: Config }
@@ -294,6 +280,12 @@ async function runGroup(entries: Member[], role: string, flags: string[], provid
   await Promise.all(Array.from({ length: limit }, next))
   if (failures.length) throw Error(failures.join('\n'))
 }
+function canReview(r: Repo, c: Config, parent: Job, role: string) {
+  if (parent.readOnly || parent.binding || parent.root !== r.root) return false
+  return parent.status === 'review' ||
+    (parent.status === 'done' && missingReviews(parent, c.preferences, jobs(r)).has(role))
+}
+
 export function run(
   r: Repo,
   c: Config,
@@ -333,7 +325,7 @@ export function run(
     else if (flag === '--for') {
       if (!['review', 'final'].includes(role)) throw Error('--for 仅供 review 或 final 使用')
       parent = readJob(record(r, args.shift() || '')) as Job
-      if (parent.root !== r.root || parent.status !== 'review' || parent.readOnly || parent.task !== task)
+      if (!canReview(r, c, parent, role) || parent.task !== task)
         throw Error('需要本 worktree 待复查的实现任务和同一份原始任务书')
     } else if (flag === '--platform' || flag === '--provider') {
       const p = platformId(args.shift() ?? '')
@@ -379,6 +371,7 @@ export function run(
     )
   const refs = readOnly ? [] : checkTask(r, c, content, true)
   if (parent) {
+    verifyReferences(r, parent)
     if (parent.revision !== baseline(r, parent.task) || parent.snapshot !== snapshot(r))
       throw Error('实现现场已变化，请重新核对')
     if (role === 'review' && c.preferences.crossReview.includes(parent.role)) {
@@ -440,7 +433,7 @@ export function run(
     return
   }
   locked(r.state, () => {
-    if (parent && readJob(record(r, parent.id)).status !== 'review') throw Error('复查对象状态已变化')
+    if (parent && !canReview(r, c, readJob(record(r, parent.id)), role)) throw Error('复查对象状态已变化')
     if (previous && readJob(record(r, previous.id)).status !== previous.status)
       throw Error('原任务状态已变化')
     slots(r, c, job)
@@ -615,21 +608,17 @@ export async function worker(r: Repo, id: string, launcher: Launcher = executabl
     })
     if (j.parent) {
       const parent: Job = readJob(record(r, j.parent))
-      if (parent.status !== 'review' || parent.snapshot !== initial) throw Error('复查对象已改变')
+      if (!canReview(r, c, parent, j.role) || parent.snapshot !== initial) throw Error('复查对象已改变')
     }
     while (true) {
       if (baseline(r, j.task) !== j.baseline) throw Error('任务书、分支或基线已变化，请复核')
       if (fs.existsSync(cancelFile(r, id))) throw Error('任务已取消')
       if (j.attempts && snapshot(r) !== initial) throw Error('工作区已变化，停止重派')
-      if (
-        j.references &&
-        !j.readOnly &&
-        hash(json(checkTask(r, c, text(file(r.root, j.task)), true))) !== j.references
-      )
-        throw Error('任务引用已变化')
+      verifyReferences(r, j, c)
       const result = await attempt(r, c, j, launcher, check)
       if (result === 'ok') {
         if (j.baseline !== baseline(r, j.task)) throw Error('任务书、分支或 HEAD 已变更，请人工核对')
+        verifyReferences(r, j)
         if (outside && outside !== snapshot(r, j.owns))
           throw Error('负责路径以外出现修改，保留现场，主会话须核对差异')
         j.snapshot = snapshot(r)
@@ -703,8 +692,13 @@ export async function inspectJob(r: Repo, id: string, silent = false) {
   return j
 }
 
-export function assertCurrent(r: Repo, j: Job) {
+function verifyReferences(r: Repo, j: Job, config?: Config) {
+  if (!j.readOnly && j.references) checkReferences(r, text(file(r.root, j.task)), j.references, config)
+}
+
+function assertCurrent(r: Repo, j: Job) {
   if (j.root !== r.root) throw Error('请在原任务 worktree 中执行')
+  verifyReferences(r, j)
   if (!j.revision || baseline(r, j.task) !== j.revision || snapshot(r) !== j.snapshot)
     throw Error('现场、任务书或分支变化，请重新核对后退回或关闭任务')
 }
@@ -757,49 +751,21 @@ export function transition(r: Repo, c: Config, action: string, id: string, args:
       assertCurrent(r, j)
       if (j.parent) {
         const parent: Job = readJob(record(r, j.parent))
-        if (parent.status !== 'review' || parent.snapshot !== j.snapshot)
+        if (!canReview(r, c, parent, j.role) || parent.snapshot !== j.snapshot)
           throw Error('关联的实现任务已经变化')
         assertCurrent(r, parent)
       }
       const proof = args.join(' ').trim()
-      if (j.owns?.length && !proof) throw Error('请附上负责路径的复验证据')
-      if (p.strictEvidence || j.parent) {
-        const items = proof.split(/[\n;；]/).map((x) => x.trim())
-        if (
-          !proof ||
-          !j.criteria?.length ||
-          j.criteria.some((k) => !items.some((v) => v.startsWith(k + ':') && v.slice(k.length + 1).trim()))
-        )
-          throw Error('请提供每个原始验收编号和证据，例如 "A1:命令及结果; A2:验证记录"')
-      }
-      const checks = jobs(r).filter(
-        (x) => x.parent === id && x.status === 'done' && x.snapshot === j.snapshot && x.readOnly,
-      )
-      if (j.requireReview && !checks.some((x) => x.role === 'review'))
-        throw Error('请先完成关联的 review 复查')
-      if (
-        !j.readOnly &&
-        p.crossReview.includes(j.role) &&
-        !checks.some((x) => x.role === 'review' && x.provider !== j.provider)
-      )
-        throw Error('请先关联其他平台的 review 并复查通过')
-      if (!j.readOnly && p.independentReview.includes(j.role) && !checks.some((x) => x.role === 'final'))
-        throw Error('请先关联独立 final 并复查通过')
+      verifyProof(j, p, proof)
+      const missing = missingReviews(j, p, jobs(r))
+      for (const reason of missing.values()) throw Error(reason)
       j.status = 'done'
       j.evidence = proof
     } else if (action === 'accept') {
       if (j.status !== 'done' || j.parent || j.readOnly || args.join(' ') !== '--confirm')
         throw Error('需要主会话复查通过并得到用户确认，再使用 --confirm')
       assertCurrent(r, j)
-      const verified = jobs(r).filter(
-        (x) => x.parent === j.id && x.readOnly && x.status === 'done' && x.snapshot === j.snapshot,
-      )
-      if (
-        (j.requireReview && !verified.some((x) => x.role === 'review')) ||
-        (p.crossReview.includes(j.role) &&
-          !verified.some((x) => x.role === 'review' && x.provider !== j.provider)) ||
-        (p.independentReview.includes(j.role) && !verified.some((x) => x.role === 'final'))
-      )
+      if (missingReviews(j, p, jobs(r)).size)
         throw Error('关联的必需审查已失效，需要重新复查')
       j.status = 'accepted'
       if (p.handoffReminder) {

@@ -410,3 +410,15 @@ test('无宿主 Hook 的子进程越界仍被工作区快照检出，保留现�
   assert.equal(text(f('b.txt')), 'unexpected')
   assert.equal(JSON.parse(aw('status', '--active', '--json')).jobs[0].status, 'failed')
 })
+
+test('执行中改写嵌套引用不得生成可验收回执', (t) => {
+  const { aw, f, call, exe } = fixture(t)
+  save(f('task.md'), 'A1: task\n引用：brief.md')
+  save(f('brief.md'), 'Brief: criteria.md')
+  save(f('criteria.md'), 'original')
+  save(exe, "require('fs').writeFileSync('criteria.md','drift'); console.log('ok')")
+  const p = call(['run', 'build', 'task.md', '--wait'])
+  assert.equal(p.status, 1, p.stdout)
+  assert.match(p.stderr, /引用/)
+  assert.equal(JSON.parse(aw('status', '--json')).jobs[0].status, 'failed')
+})

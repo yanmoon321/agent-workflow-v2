@@ -8,6 +8,8 @@ import {
   asset,
   templates,
   git,
+  hash,
+  json,
   parse,
   text,
   meta,
@@ -15,7 +17,21 @@ import {
   locked,
 } from './core.js'
 
-export function checkTask(r: Repo, c: Config, source: string, strict = false) {
+function head(root: string) {
+  try {
+    return git(root, 'rev-parse', '--verify', 'HEAD')
+  } catch {
+    return 'unborn'
+  }
+}
+export const baseline = (r: Repo, task: string) =>
+  hash(json([text(file(r.root, task)), head(r.root), git(r.root, 'branch', '--show-current')]))
+export function criteria(content: string) {
+  return Array.from(
+    new Set([...content.matchAll(/^\s*(?:[-*]\s*)?(A\d+)[：: ]/gim)].map((m) => m[1].toUpperCase())),
+  )
+}
+function references(r: Repo, source: string) {
   const visited = new Set<string>()
   const refs: string[] = []
   function visit(s: string, depth: number) {
@@ -33,13 +49,23 @@ export function checkTask(r: Repo, c: Config, source: string, strict = false) {
     }
   }
   visit(source, 0)
+  return refs
+}
+
+export function checkTask(r: Repo, c: Config, source: string, strict = false) {
+  const refs = references(r, source)
   // A forwarded prompt can cite a whole project brief. Check inherited scope on concrete work orders.
   checkSize(source, c, strict || c.guards.maxCriteria || c.guards.maxFiles ? refs : [])
   if (strict && (!source.trim() || /<(?:可观察的完成条件|相对文件路径|[^<>\n]*填写[^<>\n]*)>/.test(source)))
     throw Error('请先填写任务书')
-  if (strict && c.preferences.strictEvidence && !/^(?:[-*]\s*)?A\d+[：: ]/im.test(source))
+  if (strict && c.preferences.strictEvidence && !criteria(source).length)
     throw Error('请在任务书中列出 A 编号验收项')
   return refs
+}
+
+export function checkReferences(r: Repo, source: string, expected: string, config?: Config) {
+  const refs = config ? checkTask(r, config, source, true) : references(r, source)
+  if (hash(json(refs)) !== expected) throw Error('任务引用已变化')
 }
 
 export function backlog(r: Repo, [action, ...args]: string[]) {
