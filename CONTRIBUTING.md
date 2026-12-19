@@ -1,4 +1,23 @@
-# 维护与发布
+# 参与开发
+
+欢迎通过 [Issues](https://github.com/yanmoon321/agent-workflow-v2/issues) 报告问题或讨论改进。报告问题时，请说明你使用的系统、编程助手、Node.js 和 agent-workflow 版本，附上最短复现步骤、预期结果以及实际结果。请先隐去私人路径、任务内容和凭据。
+
+## 从源码构建和测试
+
+需要 Git、npm 和 Node.js（22.x 至少 22.18.0，或 24 及以上版本）。克隆仓库后，在根目录执行以下命令。
+
+```sh
+npm ci --ignore-scripts
+npm test
+node dist/cli.js --version
+npm pack --ignore-scripts
+```
+
+`npm test` 先编译 TypeScript，再运行测试。日常修改可以先用 `npm run build` 重新编译，再用 `node --test test/layout.test.mjs` 等命令只跑相关文件。测试使用临时 Git 仓库和模拟执行器，无需登录九个平台。检查真实平台行为时，请单独说明平台版本、账户条件和验证范围。
+
+- 调整派发、权限或配置时，补上成功和拒绝两种路径。保留旧项目和已有用户配置的升级用例。
+- 提交文档前，在干净项目里试一下示例。修改用户可见行为时，一并更新对应指南。
+- 提交拉取请求时，写清用户遇到的问题、解决方式、运行过的检查和未验证范围。架构背景见[模块依赖与职责](https://github.com/yanmoon321/agent-workflow-v2/blob/main/governance/ARCHITECTURE.md)。
 
 ## 研发原则
 
