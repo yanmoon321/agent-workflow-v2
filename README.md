@@ -10,7 +10,7 @@
 例如，编辑器连续保存时偶尔丢失最后一次修改。你可以让 Claude Code 复现并修复问题，由 Codex 独立审查。即使更换会话，也可以根据执行报告和交接记录继续验证尚未覆盖的弱网场景。
 
 [![Windows 和 Linux 测试](https://github.com/yanmoon321/agent-workflow-v2/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yanmoon321/agent-workflow-v2/actions/workflows/ci.yml)
-[快速开始](#快速开始) · [日常用法](#日常用法) · [下载 v2.4.6](https://github.com/yanmoon321/agent-workflow-v2/releases/tag/v2.4.6) · [升级指南](docs/upgrade.md)
+[快速开始](#快速开始) · [日常用法](#日常用法) · [下载 v2.4.7](https://github.com/yanmoon321/agent-workflow-v2/releases/tag/v2.4.7) · [升级指南](docs/upgrade.md)
 
 ## 快速开始
 
@@ -39,14 +39,14 @@ https://github.com/yanmoon321/agent-workflow-v2
 
 已经在用旧版？先按[升级指南](docs/upgrade.md)检查未完成的任务。本机已有独立安装的 Comet 时，请先[检查命令路径](docs/upgrade.md#已有独立的-comet)，避免覆盖原有程序。
 
-下载 [agent-workflow-2.4.6.tgz](https://github.com/yanmoon321/agent-workflow-v2/releases/download/v2.4.6/agent-workflow-2.4.6.tgz)，与[校验文件](https://github.com/yanmoon321/agent-workflow-v2/releases/download/v2.4.6/SHA256SUMS.txt)核对后，在下载目录直接安装，无需解压。
+下载 [agent-workflow-2.4.7.tgz](https://github.com/yanmoon321/agent-workflow-v2/releases/download/v2.4.7/agent-workflow-2.4.7.tgz)，与[校验文件](https://github.com/yanmoon321/agent-workflow-v2/releases/download/v2.4.7/SHA256SUMS.txt)核对后，在下载目录直接安装，无需解压。
 
 ```sh
-npm install --global --offline --ignore-scripts ./agent-workflow-2.4.6.tgz
+npm install --global --offline --ignore-scripts ./agent-workflow-2.4.7.tgz
 agent-workflow --version
 ```
 
-版本应显示 `2.4.6`。进入要开发的 Git 仓库根目录，执行以下命令。使用 Codex 时将两处 `claude` 换成 `codex`。
+版本应显示 `2.4.7`。进入要开发的 Git 仓库根目录，执行以下命令。使用 Codex 时将两处 `claude` 换成 `codex`。
 
 ```sh
 agent-workflow init --host claude
@@ -113,7 +113,7 @@ agent-workflow status --pending --host claude
 
 ### 复盘和纠错
 
-开发分支提供三个可独立使用的技能，已发布的 2.4.6 仅含同名命令模板。接入新版后，直接描述问题即可。也可以点名使用。
+从 2.4.7 开始，`reflect`、`correct` 和 `no-prose` 可以独立使用。直接告诉助手遇到了什么问题，或在请求中点名技能。已有项目请先[更新项目指引](docs/upgrade.md#3-更新项目并核对)，再打开新会话。
 
 | 想解决的问题 | 可以这样说 |
 | --- | --- |
