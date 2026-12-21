@@ -18,7 +18,7 @@ import { type Stage } from './schema.js'
 import { hostArg } from './host-context.js'
 import { hostStatus } from './hosts.js'
 import { briefing, hostHook } from './session.js'
-import { backlog, template, handoffPrompt, validate } from './docs.js'
+import { backlog, reviewSkills, template, handoffPrompt, validate } from './docs.js'
 import { install, ensureHost } from './install.js'
 import { check, worktree } from './git-workflow.js'
 import { run } from './dispatch.js'
@@ -67,7 +67,8 @@ export async function hostCommand(action: string, args: string[]) {
   if (action === 'assess') return assess(r, args)
   if (action === 'config') return settings(r, args)
   if (action === '_worker') return worker(r, args[0])
-  if (action === 'template') return console.log(template(r, args[0]))
+  if (action === 'template' || reviewSkills.includes(action))
+    return console.log(template(r, action === 'template' ? args[0] : action))
   if (action === 'ensure' || action === 'status') {
     if (action === 'status') for (const i of args.keys()) if (args[i] === '--active') args[i] = '--pending'
     const ensure = action === 'ensure'
@@ -118,7 +119,6 @@ export async function hostCommand(action: string, args: string[]) {
   if (['done', 'reject', 'retry', 'close', 'cancel'].includes(action)) {
     return transition(r, c, action, args[0], args.slice(1))
   }
-  if (['reflect', 'correct', 'no-prose'].includes(action)) return console.log(template(r, action))
   if (action === 'backlog') return backlog(r, args)
   switch (action) {
     case 'doctor':

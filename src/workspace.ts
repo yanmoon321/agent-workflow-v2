@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url'
 
 export const cli = fileURLToPath(new URL('./cli.js', import.meta.url))
 export const templates = fileURLToPath(new URL('../templates/', import.meta.url))
-export const skill = fileURLToPath(new URL('../skills/agent-workflow/', import.meta.url))
+export const skillsDir = fileURLToPath(new URL('../skills/', import.meta.url))
+export const skill = path.join(skillsDir, 'agent-workflow')
 export const meta = '.agent-workflow'
 export const runtimeDir = meta + '/runtime'
 // Shared reviewable documents, machine data, and local runtime have different lifetimes.

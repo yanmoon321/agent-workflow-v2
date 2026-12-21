@@ -12,7 +12,8 @@ import {
 } from './yaml-config.js'
 import { hostArg, hosts, files, type Host } from './host-context.js'
 import { hostStatus, syncHost, manifest, prepareCodex, type Plan } from './hosts.js'
-import { templateNames } from './docs.js'
+import { documentTemplates, retiredTemplates } from './docs.js'
+import { skillsInstalled, syncProjectSkills, syncSkills } from './skills.js'
 import { migrateState, withInstallationLock } from './state-upgrade.js'
 import { outstanding } from './jobs.js'
 import { prepareInstructions } from './managed-instructions.js'
@@ -47,39 +48,8 @@ const assets: Record<string, string> = {
     ]),
   ),
   ...Object.fromEntries(
-    templateNames.map((x) => [meta + '/templates/' + x + '.md', 'templates/' + x + '.md']),
+    documentTemplates.map((x) => [meta + '/templates/' + x + '.md', 'templates/' + x + '.md']),
   ),
-}
-const skillBase = (host?: Host) => (host === 'claude' ? '.claude' : '.agents') + '/skills/agent-workflow/'
-const skillAssets = () => [
-  'SKILL.md',
-  'agents/openai.yaml',
-  ...fs
-    .readdirSync(path.join(skill, 'references'))
-    .filter((n) => n.endsWith('.md'))
-    .sort()
-    .map((n) => 'references/' + n),
-]
-function syncSkill(r: Repo, plan: Plan, host?: Host, remove = false) {
-  const base = skillBase(host)
-  const main = file(r.root, base + 'SKILL.md')
-  if (!remove && fs.existsSync(main) && !plan.assets[base + 'SKILL.md']) return
-  for (const name of skillAssets()) {
-    const rel = base + name,
-      dst = file(r.root, rel)
-    const existing = fs.existsSync(dst) ? text(dst).replace(/\r\n/g, '\n') : undefined
-    if (existing !== undefined && hash(existing) !== plan.assets[rel]) {
-      if (name === 'SKILL.md' && !remove) return
-      continue
-    }
-    if (remove) {
-      if (existing !== undefined && plan.assets[rel]) fs.unlinkSync(dst)
-      continue
-    }
-    const body = text(file(skill, name)).replace(/\r\n/g, '\n')
-    if (existing !== body) save(dst, body)
-    plan.assets[rel] = hash(body)
-  }
 }
 function upgradeConfig(r: Repo, initial?: Config) {
   const project = hasYaml(r) ? undefined : (initial ?? readProject(r))
@@ -104,12 +74,13 @@ function upgradeConfig(r: Repo, initial?: Config) {
 }
 
 function syncAssets(r: Repo, plan: Plan, remove: boolean, cfg?: Config) {
-  const legacy = meta + '/WORKFLOW.md'
-  if (plan.assets[legacy]) {
+  const retired = [meta + '/WORKFLOW.md', ...retiredTemplates.map((n) => meta + '/templates/' + n + '.md')]
+  for (const legacy of retired) {
+    if (!plan.assets[legacy]) continue
     const f = file(r.root, legacy)
     if (fs.existsSync(f)) {
       if (hash(text(f).replace(/\r\n/g, '\n')) === plan.assets[legacy]) fs.unlinkSync(f)
-      else console.warn('保留已修改的旧指引，请核对并合并项目规则 ' + legacy)
+      else console.warn('保留已修改的旧文件 ' + legacy)
     }
     delete plan.assets[legacy]
   }
@@ -209,15 +180,7 @@ function applyInstall(
   syncAssets(r, plan, remove, cfg)
   applyInstructions()
   applyCodex()
-  for (const target of ['codex', 'claude'] as const) {
-    if (
-      plan.assets[skillBase(target) + 'SKILL.md'] ||
-      (!remove &&
-        (skillBase(target) === skillBase(host ?? (claudeSkill ? 'claude' : undefined)) ||
-          (target === 'claude' && claudeSkill)))
-    )
-      syncSkill(r, plan, target, remove)
-  }
+  syncProjectSkills(r, plan, remove, claudeSkill)
   if (plan.git) {
     if (
       remove &&
@@ -265,7 +228,7 @@ export function ensureHost(r: Repo, host: Host) {
     const status = hostStatus(r, host)
     if (
       status.state !== 'missing' &&
-      (status.state !== 'installed' || fs.existsSync(file(r.root, skillBase(host) + 'SKILL.md')))
+      (status.state !== 'installed' || skillsInstalled(r, host))
     )
       return status
     const busy = outstanding(r)
@@ -279,7 +242,7 @@ export function ensureHost(r: Repo, host: Host) {
     const plan: Plan = parse(m)
     const before = json(plan)
     if (status.state === 'missing') syncHost(r, host, plan)
-    syncSkill(r, plan, host)
+    syncSkills(r, plan, host)
     if (before !== json(plan)) save(m, json(plan))
     return hostStatus(r, host)
   })

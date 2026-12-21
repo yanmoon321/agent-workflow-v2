@@ -30,7 +30,7 @@
 <details>
 <summary>各平台的项目技能目录</summary>
 
-[Claude Code](https://code.claude.com/docs/en/skills) 使用 `.claude/skills/`。[Codex](https://learn.chatgpt.com/docs/build-skills)、[Gemini CLI](https://geminicli.com/docs/cli/skills/)、[Copilot](https://docs.github.com/en/copilot/concepts/agents/about-agent-skills)、[OpenCode](https://opencode.ai/docs/skills/)、[Cursor](https://cursor.com/docs/context/skills)、[Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/skills/) 和 [Kiro CLI 3.7.1 及以上版本](https://kiro.dev/docs/skills/) 均可使用 `.agents/skills/`。技能中的 `agents/openai.yaml` 提供显示信息。
+[Claude Code](https://code.claude.com/docs/en/skills) 使用 `.claude/skills/`。[Codex](https://learn.chatgpt.com/docs/build-skills)、[Gemini CLI](https://geminicli.com/docs/cli/skills/)、[Copilot](https://docs.github.com/en/copilot/concepts/agents/about-agent-skills)、[OpenCode](https://opencode.ai/docs/skills/)、[Cursor](https://cursor.com/docs/context/skills)、[Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/features/skills/) 和 [Kiro CLI 3.7.1 及以上版本](https://kiro.dev/docs/skills/) 均可使用 `.agents/skills/`。主技能中的 `agents/openai.yaml` 提供显示信息。
 
 </details>
 
@@ -39,7 +39,7 @@
 打开仓库后，请按平台提示信任项目、启用钩子或重启会话。正常情况下，助手会从项目指引找到 [agent-workflow 技能](../skills/agent-workflow/SKILL.md)。若所用工具没有自动读取 `AGENTS.md`，可以直接让它先读这个文件。
 
 - 新会话开始时，助手会得到简短的分工指引和可用平台。当前工作树有未结任务时，启动提示给出总数和最近一项的编号。执行者只收到自己的职责提示。OpenCode 使用请求上下文事件。
-- Claude Code 的技能在 `.claude/skills/agent-workflow/`，其余平台共用 `.agents/skills/agent-workflow/`。版本较旧或未启用技能时，还可以通过项目指引和钩子接入。已有同名自定义技能会保留。
+- Claude Code 使用 `.claude/skills/`，其余平台共用 `.agents/skills/`。项目协作、复盘、纠错和精简指令分别安装在 `agent-workflow/`、`reflect/`、`correct/`、`no-prose/`。版本较旧或未启用技能时，还可以通过项目指引和钩子接入。已有同名自定义技能会保留。
 - `init --comet` 先配置 agent-workflow，再运行官方 `comet init`。需要传给 Comet 的选项放在 `--` 后面，先用 `comet init --help` 核对。选择工作流、安装 Comet 技能都由官方工具处理。某些选择会尝试联网安装额外组件，例如 OpenSpec。
 - 默认使用随包提供的任务书和角色模板。用 `agent-workflow template TASK` 查看模板。需要放到项目里定制时再加 `--full`。`--git-hooks` 与 `--codex-hooks` 用于额外检查，基础接入不要求开启。
 

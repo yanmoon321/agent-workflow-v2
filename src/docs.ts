@@ -1,6 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { file, asset, locked, skill, save, text, records, type Repo } from './workspace.js'
+import { file, asset, locked, meta, skill, skillsDir, save, text, records, type Repo } from './workspace.js'
 
 export const rule = text(path.join(skill, 'SKILL.md'))
   .split('<!-- session -->')[1]
@@ -8,22 +8,20 @@ export const rule = text(path.join(skill, 'SKILL.md'))
   .trim()
 
 export type Kind = 'guide' | 'handoff'
-export const templateNames = [
-  'TASK',
-  'GUIDE',
-  'HANDOFF',
-  'NOTE',
-  'DESIGN',
-  'REVIEW',
-  'RETRO',
-  'REFLECT',
-  'CORRECT',
-  'NO-PROSE',
-]
+export const documentTemplates = ['TASK', 'GUIDE', 'HANDOFF', 'NOTE', 'DESIGN', 'REVIEW']
+export const reviewSkills = ['reflect', 'correct', 'no-prose']
+export const retiredTemplates = ['RETRO', ...reviewSkills.map((name) => name.toUpperCase())]
+export const templateNames = [...documentTemplates, ...retiredTemplates]
+
 export function template(r: Repo, name: string) {
   const key = name?.toUpperCase()
   if (!templateNames.includes(key)) throw Error('请指定模板名称')
-  return text(asset(r.root, 'templates/' + key + '.md'))
+  const rel = 'templates/' + key + '.md'
+  if (!retiredTemplates.includes(key)) return text(asset(r.root, rel))
+  // Older versions of --full allowed projects to customize these prompts.
+  const local = file(r.root, meta + '/' + rel)
+  const entry = key === 'RETRO' ? 'reflect' : key.toLowerCase()
+  return text(fs.existsSync(local) ? local : file(skillsDir, entry + '/SKILL.md'))
 }
 export function body(r: Repo, target: string) {
   const f = file(r.root, target)

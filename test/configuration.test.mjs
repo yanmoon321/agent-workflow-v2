@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { parse } from 'yaml'
-import { cli, git, json, text, save, repo } from '../dist/workspace.js'
+import { cli, git, hash, json, text, save, repo } from '../dist/workspace.js'
 
 function projectFixture(t) {
   const root = tempProject(t, 'aw-yaml-')
@@ -237,4 +237,112 @@ test('本机 schema 与运行时一致，写入模式只对 agy 开放', async (
   )
   assert.ok(providers.properties.agy.properties.mode)
   assert.ok(!providers.additionalProperties.properties.mode)
+})
+
+test('三个专项技能与 CLI 共用正文，离线安装携带许可和按需盲评指引', (t) => {
+  const { f, aw } = projectFixture(t)
+  aw('init', '--host', 'claude', '--full')
+  aw('ensure', '--host', 'codex')
+  const names = ['reflect', 'correct', 'no-prose']
+  for (const dir of ['.claude', '.agents']) {
+    for (const name of names) {
+      const prefix = dir + '/skills/' + name + '/'
+      const doc = text(f(prefix + 'SKILL.md'))
+      const header = parse(doc.split('---')[1])
+      assert.equal(header.name, name)
+      assert.ok(header.description.trim())
+      assert.ok(!header['disable-model-invocation'])
+      assert.equal(doc.trim(), aw(name))
+      assert.equal(text(f(prefix + 'LICENSE')), text(new URL('../skills/LICENSE.pstack', import.meta.url)))
+      for (const [, ref] of doc.matchAll(/\]\((references\/[^)]+\.md)\)/g)) assert.ok(text(f(prefix + ref)))
+      assert(!fs.existsSync(f('.agent-workflow/templates/' + name.toUpperCase() + '.md')))
+    }
+    assert.ok(text(f(dir + '/skills/no-prose/references/evaluation.md')))
+  }
+  assert.equal(aw('template', 'RETRO'), aw('reflect'))
+  assert(!fs.existsSync(f('.agent-workflow/templates/RETRO.md')))
+  const file = f('.agents/skills/no-prose/references/evaluation.md')
+  const stamp = fs.statSync(file).mtimeMs
+  aw('update')
+  assert.equal(fs.statSync(file).mtimeMs, stamp)
+  aw('uninstall')
+  assert(!fs.existsSync(file))
+  aw('init', '--host', 'codex')
+  assert.ok(fs.existsSync(file))
+  assert.ok(fs.existsSync(f('.agents/skills/agent-workflow/SKILL.md')))
+})
+
+test('同名外部技能、目录链接、单独修改的评估指引和 Comet 保持原样', (t) => {
+  const { f, aw } = projectFixture(t)
+  const base = '.agents/skills/'
+  const custom = f(base + 'reflect/SKILL.md')
+  const ref = f(base + 'no-prose/references/evaluation.md')
+  const foreign = f(base + 'comet-native')
+  save(custom, 'my reflect')
+  save(path.join(foreign, 'SKILL.md'), 'official')
+  fs.symlinkSync(foreign, f(base + 'correct'), process.platform === 'win32' ? 'junction' : 'dir')
+  aw('init', '--host', 'codex')
+  save(ref, 'custom eval')
+  const customClaude = f('.claude/skills/no-prose/SKILL.md')
+  aw('ensure', '--host', 'claude')
+  save(customClaude, 'own instructions')
+  aw('update')
+  aw('ensure', '--host', 'codex')
+  assert.equal(text(custom), 'my reflect')
+  assert(!fs.existsSync(f(base + 'reflect/LICENSE')))
+  assert.deepEqual(fs.readdirSync(foreign), ['SKILL.md'])
+  assert.equal(text(ref), 'custom eval')
+  aw('uninstall')
+  assert.equal(text(custom), 'my reflect')
+  assert.equal(text(ref), 'custom eval')
+  assert.equal(text(f(base + 'correct/SKILL.md')), 'official')
+  assert(!fs.existsSync(f(base + 'no-prose/SKILL.md')))
+  assert.ok(fs.existsSync(f(base + 'no-prose/LICENSE')))
+  assert.equal(text(customClaude), 'own instructions')
+  assert.ok(fs.existsSync(f('.claude/skills/no-prose/references/evaluation.md')))
+})
+
+test('旧版完整安装只清理有原始指纹的模板，保留自定义 CLI 覆盖和手写指引', (t) => {
+  const { f, aw } = projectFixture(t)
+  aw('init', '--full')
+  const manifest = f('.agent-workflow/install.json')
+  const plan = JSON.parse(text(manifest))
+  const old = '原版\n'
+  for (const key of ['REFLECT', 'CORRECT', 'NO-PROSE', 'RETRO']) {
+    const rel = '.agent-workflow/templates/' + key + '.md'
+    save(f(rel), key === 'CORRECT' ? 'project override' : '原版\r\n')
+    plan.assets[rel] = hash(old)
+  }
+  save(manifest, json(plan))
+  const instructions = [
+    '用户规则',
+    '',
+    '<!-- agent-workflow:start -->',
+    '主会话按 agent-workflow 技能分工、复验与收尾。按需读 .agents/skills/agent-workflow/SKILL.md，Claude 使用 .claude 下的同名技能。执行者只处理收到的任务书。Comet 遵循官方技能。',
+    '<!-- agent-workflow:end -->',
+  ].join('\r\n')
+  save(f('AGENTS.md'), instructions)
+  aw('update')
+  assert.match(text(f('AGENTS.md')), /^用户规则[\s\S]*reflect.*correct.*no-prose/)
+  assert.equal(aw('correct'), 'project override')
+  for (const k of ['REFLECT', 'NO-PROSE', 'RETRO'])
+    assert(!fs.existsSync(f('.agent-workflow/templates/' + k + '.md')))
+  assert.ok(!JSON.parse(text(manifest)).assets['.agent-workflow/templates/CORRECT.md'])
+  aw('uninstall')
+  assert.equal(text(f('AGENTS.md')), '用户规则')
+  assert.equal(text(f('.agent-workflow/templates/CORRECT.md')), 'project override')
+})
+
+test('提交检查覆盖托管的专项技能，跳过项目已有同名技能', (t) => {
+  const { f, aw, call } = projectFixture(t)
+  const owned = '.agents/skills/correct/SKILL.md'
+  const foreign = '.agents/skills/reflect/SKILL.md'
+  const dated = '# 2026-01-01 临时规则\n'
+  save(f(foreign), dated)
+  aw('init', '--host', 'codex')
+  git(f('.'), 'add', foreign)
+  aw('check', 'pre-commit')
+  save(f(owned), dated)
+  git(f('.'), 'add', owned)
+  assert.match(call('check', 'pre-commit').stderr, /correct.*按日期追加/)
 })

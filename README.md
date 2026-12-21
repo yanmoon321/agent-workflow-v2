@@ -111,6 +111,18 @@ agent-workflow status --pending --host claude
 
 遇到需要反复查阅资料的长任务，助手可以[按需获取更新的上下文](docs/history.md#长任务如何避免重复阅读)。换人接手或上下文被压缩后，先重新读取相关资料。
 
+### 复盘和纠错
+
+开发分支提供三个可独立使用的技能，已发布的 2.4.6 仅含同名命令模板。接入新版后，直接描述问题即可。也可以点名使用。
+
+| 想解决的问题 | 可以这样说 |
+| --- | --- |
+| [reflect](skills/reflect/SKILL.md) 提炼经验 | 这次验收离线包才发现漏了资源。下次怎么避免，哪些经验值得留下？ |
+| [correct](skills/correct/SKILL.md) 防止复发 | 导入和批处理又分别绕过了保存入口。找出共同原因，用旧例验证能挡住它。 |
+| [no-prose](skills/no-prose/SKILL.md) 精简 AI 指令 | 只读审查项目里的 AI 指令。哪些已有自动检查，哪些仍需保留？ |
+
+主会话按任务选择技能。日常检查无需运行模型对照实验。只有明确要求评测时才使用[盲评方法](skills/no-prose/references/evaluation.md)。技能不会自行提交、发布或推进 Comet 阶段。
+
 ## 我需要 Comet 吗？
 
 **推荐在长期项目中搭配 [Comet](https://github.com/rpamis/comet) 使用。** 改一句文案、补一条测试、修一个容易复现的小问题，直接告诉助手就行，无需为每件小事启动 Comet 流程。
@@ -155,5 +167,7 @@ agent-workflow status --pending --host claude
 ## 许可
 
 agent-workflow 采用 [MIT 许可证](LICENSE)。
+
+`reflect`、`correct` 和 `no-prose` 改编自 [pstack](https://github.com/cursor/plugins/tree/main/pstack)，Copyright (c) 2026 Lauren Tan。随包和安装的技能保留[原始 MIT 许可](skills/LICENSE.pstack)。
 
 随包提供的 [Comet](https://github.com/rpamis/comet) 同样采用 [MIT 许可证](https://github.com/rpamis/comet/blob/master/LICENSE)，Copyright (c) 2026 rpamis。安装包保留了 Comet 和其他第三方组件的原始许可声明。

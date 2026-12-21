@@ -8,4 +8,4 @@
 - 普通与 Comet 共用索引。模块或关键入口新增、迁移、拆合，用 `index set 模块ID 完整代码路径... [--name 显示名] [--entry 功能键[=显示名] 文件#符号] [--ref 规格路径]`。沿用原键，核对实际归属。原样改名可用 `index sync`，移除入口加 `--drop 功能`，停用模块用 `index retire 模块`。查受影响模块用 `index affected`。
 - 只将源码难恢复的已验证经验用 `notes set 模块 键 "适用条件、结论和依据" [新模块路径]` 合并。先核对旧条目，同键修订，确认失效可用 `notes set 模块 键 --drop`。已有权威记录只引用。
 - 仅本机复用的项目经验用 Comet `knowledge remember`，结构化事实用 `knowledge record` 并沿用 ID。先核对路径与依据，勿镜像共享笔记、模块索引或归档。
-- `backlog list` 查待办。复盘、纠错、精简见 `reflect`、`correct`、`no-prose`。
+- `backlog list` 查待办。

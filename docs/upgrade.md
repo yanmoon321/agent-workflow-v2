@@ -92,7 +92,9 @@ git status --short
 | `--provider`、`config executor` | 兼容保留。新配置用 `--platform` 和 `config platform` |
 | `config set native.*`、`config set integrations.*` | 已停用。相应流程和集成设置由 Comet 管理 |
 
-沿用 pstack 模板时，`reflect`、`correct` 和 `no-prose` 分别用于提炼经验、纠正重复错误和精简规则。
+从 2.4.6 升级到包含独立技能的版本后，运行 `agent-workflow update --host codex`（Claude Code 使用 `claude`），重新打开项目会话。已有同名技能会保留。若项目指引由你维护，可以直接点名使用[复盘和纠错技能](../README.md#复盘和纠错)。
+
+`reflect`、`correct`、`no-prose` 及对应的 `template` 命令仍能显示指引，`template RETRO` 沿用 `reflect`。命令本身不会调用模型。旧版 `--full` 生成的四份模板只在内容未改时移除。你修改过的模板仍对原 CLI 入口生效，独立技能读取各自的 `SKILL.md`。如需统一，请核对差异后把定制内容迁入项目技能。
 
 ## 已有独立的 Comet
 

@@ -8,7 +8,7 @@
 | --- | --- |
 | 命令行、任务分工、复查和历史检索 | `src/`，先看[模块职责和状态归属](docs/architecture.md) |
 | 平台配置、默认设置和插件模板 | `templates/` |
-| 助手读取的技能、角色说明和任务书模板 | `skills/agent-workflow/` |
+| 助手读取的技能、角色说明和任务书模板 | `skills/` 下各技能的 `SKILL.md`，角色和任务书见 `skills/agent-workflow/assets/` |
 | 用户指南、可直接运行的示例 | `docs/`、`examples/` |
 | 自动化测试、对照实验与持续集成 | `test/`、`.github/workflows/` |
 

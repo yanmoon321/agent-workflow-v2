@@ -28,5 +28,7 @@ jobs:
           npm install --prefix "$target" --offline --ignore-scripts --no-audit --no-fund "$PWD/$package"
           installed="$target/node_modules/agent-workflow"
           cmp LICENSE "$installed/LICENSE"
+          cmp skills/LICENSE.pstack "$installed/skills/LICENSE.pstack"
+          cmp skills/no-prose/references/evaluation.md "$installed/skills/no-prose/references/evaluation.md"
           cmp node_modules/@rpamis/comet/LICENSE "$installed/node_modules/@rpamis/comet/LICENSE"
           node "$installed/dist/cli.js" --version

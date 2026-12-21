@@ -6,7 +6,7 @@ const begin = '<!-- agent-workflow:start -->',
   end = '<!-- agent-workflow:end -->'
 const block = [
   begin,
-  '主会话按 agent-workflow 技能分工、复验与收尾。按需读 .agents/skills/agent-workflow/SKILL.md，Claude 使用 .claude 下的同名技能。执行者只处理收到的任务书。Comet 遵循官方技能。',
+  '主会话按需读 .agents/skills/ 下的技能，Claude 用 .claude/skills/。agent-workflow 管分工、复验与收尾。提炼可复用经验用 reflect，同类错误复发用 correct，审查 AI 指令用 no-prose。执行者只处理任务书。Comet 遵循官方技能。',
   end,
 ].join('\n')
 
@@ -14,6 +14,7 @@ const block = [
 // Freeze legacy output independently of the current session rule. Never replace a user's edited block.
 const generated = new Set([
   hash(block),
+  '7563b022727bacd6b1e3bbd909ab3b87953949ac6eb88930472eb83ad4fc048f', // 2.4.6
   '04514a9e21afa8569f4fd6370959b15e16d155e6c382d3a3d4ff0c201d896f3f', // 2.4.4 catalog
   'd5a85be50653058a43c20e4d007f2a2928a091ab25356e27ad0ae3f395a436b0',
   'ef70f03e15a8c3c7b0ec1ea62c9b6af446ad6da006aa363e3b785c8654a72dc4',

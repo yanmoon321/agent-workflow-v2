@@ -3,6 +3,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { type Config, type Stage, stages } from './schema.js'
 import { type Repo, git, text, save, meta, records } from './workspace.js'
+import { managedSkillDoc } from './skills.js'
 import { hasConfig } from './yaml-config.js'
 
 export function gitHooks(r: Repo, remove: boolean) {
@@ -45,7 +46,7 @@ export function check(r: Repo, c: Config, stage: Stage, input = '') {
       (n) =>
         n === 'AGENTS.md' ||
         n === meta + '/WORKFLOW.md' ||
-        /^\.(?:agents|claude)\/skills\/agent-workflow\/(?:SKILL|references\/[^/]+)\.md$/.test(n) ||
+        managedSkillDoc(r, n) ||
         ([records.notes, ...records.legacyNotes].some((dir) => n.startsWith(dir + '/')) && n.endsWith('.md')),
     )) {
       const content = git(r.root, 'show', ':' + f)

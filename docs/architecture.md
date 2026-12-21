@@ -50,6 +50,7 @@ flowchart TD
 | 本机偏好与程序注册 | settings 写本机 local.yaml 和 executor(s).json，providers 验证本机适配器 | 单次命令参数优先。角色模型和推理档位绑定选择时的平台。共享配置不能注册任意执行程序。Codex 自动审批默认关闭，只有未被 Git 跟踪的本机设置可以授权。主备平台共用启动策略摘要 |
 | 角色和平台 | roles.rolePolicy 计算主备和只读，providers 维护内置注册表与参数，host-context 识别宿主 | 首次分工、查询、诊断、预演、原生校验和外部执行共用。models 仅在明确查询时探测。平台可用不代表模型已授权 |
 | 接入和文件所有权 | install 加锁读取 install.json。hosts 管理九宿主与扩展 Codex，managed-instructions 精确识别历史 AGENTS 段 | ensure、update、uninstall、doctor。仅操作有归属的内容，编辑过的文件保留。安装中途发生文件系统故障需核对清单后重试 |
+| 专项技能 | 每个技能目录里的 SKILL.md 定义触发条件和处理方式。docs 管理命令别名，skills 按宿主安装、核对文件归属和卸载 | 主会话按需选择。模型盲评单独放在 no-prose 的 references 下。启动 Hook 不加载专项正文，Comet 继续管理自己的技能和阶段 |
 | 身份与会话 | actor 读进程或子会话标记。session 负责事件分流，authority 写 assessments，approval 管理五分钟单次确认 | 主会话判断目标和文件范围。原生启动只核验当前输入。审批按工作树、会话、工具和参数摘要隔离，参数变化需要重新确认 |
 | 任务书和并行归属 | brief 解析任务书，policy 核对正式验收项与引用摘要，size 管理规模提示，ownership 比较路径 | 原生并行以任务书分工，不建立额外记录。手动分组命令只比较路径。外部并行写入按工作树和归属互斥。外部写任务执行前后和复验时重新核验引用。审查不通过可退回和补审 |
 | 外部回执 | jobs 维护版本、读写、活动状态和历史异常。dispatch 建立任务，execution 记录结果，lifecycle 变更复验状态 | 本机 runs/ 中每个任务一份 JSON。旧版缺字段按旧协议解释，扩展字段保留。查询可报告坏文件，有授权意义的全量检查需要完整历史 |
