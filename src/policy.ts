@@ -4,15 +4,21 @@ import { parseBrief, type Brief } from './brief.js'
 import { type Repo, file, git, hash, json, text } from './workspace.js'
 import type { Config } from './schema.js'
 
-function head(root: string) {
-  try {
-    return git(root, 'rev-parse', '--verify', 'HEAD')
-  } catch {
-    return 'unborn'
-  }
+export function baseline(r: Repo, task: string, source = text(file(r.root, task))) {
+  // --revs-only returns no revision before the first commit. A detached HEAD
+  // prints HEAD itself. Ambiguous refs can omit the second line entirely.
+  const revision = git(r.root, 'rev-parse', '--revs-only', 'HEAD', '--symbolic-full-name', 'HEAD')
+  const [oid, ref, extra] = revision.split(/\r?\n/)
+  if (extra !== undefined || (oid && !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(oid)))
+    throw Error('无法确认当前 Git 基线')
+  const branch =
+    ref === 'HEAD'
+      ? ''
+      : ref?.startsWith('refs/heads/')
+        ? ref.slice('refs/heads/'.length).trim()
+        : git(r.root, 'branch', '--show-current')
+  return hash(json([source, oid || 'unborn', branch]))
 }
-export const baseline = (r: Repo, task: string, source = text(file(r.root, task))) =>
-  hash(json([source, head(r.root), git(r.root, 'branch', '--show-current')]))
 
 function references(r: Repo, task: Brief) {
   const visited = new Set<string>()

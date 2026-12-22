@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { workerId } from './actor.js'
 import { cancelFile, put, readJob, record, report, type Job, type Attempt } from './jobs.js'
 import { executable, builtin } from './providers.js'
-import { stamp, stopTree, classify, snapshot, capture } from './runtime.js'
+import { stamp, stopTree, classify, captureWorker } from './runtime.js'
 import { baseline } from './policy.js'
 import { startAttempt } from './attempt.js'
 import { attemptLog, checkMessage, monitor, inspectJob } from './monitor.js'
@@ -167,7 +167,7 @@ export async function worker(r: Repo, id: string, launcher: Launcher = executabl
     if (j.policyDigest && j.policyDigest !== policyDigest(c, j))
       throw Error('派发策略已变化，请核对配置后重新派发')
     let retries = 0
-    const { full: initial, outside } = capture(r, j.owns, 'before')
+    const { full: initial, outside } = await captureWorker(r, j.owns, 'before')
     const check = monitor(r, j, initial, () => {
       put(r, j)
       if (foreground && j.lastCheck) console.error(checkMessage(id, j.lastCheck))
@@ -179,13 +179,13 @@ export async function worker(r: Repo, id: string, launcher: Launcher = executabl
     while (true) {
       if (baseline(r, j.task) !== j.baseline) throw Error('任务书、分支或基线已变化，请复核')
       if (fs.existsSync(cancelFile(r, id))) throw Error('任务已取消')
-      if (j.attempts && snapshot(r) !== initial) throw Error('工作区已变化，停止重派')
+      if (j.attempts && (await captureWorker(r)).full !== initial) throw Error('工作区已变化，停止重派')
       verifyReferences(r, j, c)
       const result = await recordedAttempt(r, c, j, launcher, check)
       if (result === 'ok') {
         if (j.baseline !== baseline(r, j.task)) throw Error('任务书、分支或 HEAD 已变更，请人工核对')
         verifyReferences(r, j)
-        const after = capture(r, j.owns)
+        const after = await captureWorker(r, j.owns)
         if (outside && outside !== after.outside)
           throw Error('负责路径以外出现修改，保留现场，主会话须核对差异')
         if (!j.readOnly && j.owns?.length) {
@@ -198,7 +198,7 @@ export async function worker(r: Repo, id: string, launcher: Launcher = executabl
         j.status = 'review'
         break
       }
-      if (initial !== snapshot(r)) throw Error('工作区有变化，停止重派，请先复核')
+      if (initial !== (await captureWorker(r)).full) throw Error('工作区有变化，停止重派，请先复核')
       if (result === 'capacity' && retries < c.defaults.capacityRetries) {
         await delay(1000 * 2 ** retries++)
         continue

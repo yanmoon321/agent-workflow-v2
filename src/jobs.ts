@@ -1,8 +1,9 @@
+import { platformId } from './host-context.js'
 import fs from 'node:fs'
 import path from 'node:path'
+import { toUSVString } from 'node:util'
 import { z } from 'zod'
 import { json, parse, save, type Repo } from './workspace.js'
-import { platformId } from './providers.js'
 import { live, snapshot } from './runtime.js'
 
 const strings = z.array(z.string())
@@ -130,6 +131,22 @@ export function record(r: Repo, id: string) {
 export const put = (r: Repo, j: Job) => save(record(r, j.id), json(j.recordVersion ? decode(j) : j))
 export const report = (r: Repo, id: string) => path.join(folder(r), id + '.md')
 export const cancelFile = (r: Repo, id: string) => record(r, id) + '.cancel'
+
+// Only bound the text entering a conversation. Never shorten the stored report or proof.
+export function reportExcerpt(raw: string) {
+  if (raw.length <= 4096) return raw
+  const risk = /失败|阻塞|受阻|未验证|风险|回滚|缺口|未通过|\b(?:failed|blocked|error|risk|skip(?:ped)?|untested)\b/i
+  const detail = /禁止|必须|约束|协议|注意|假设|根因|\bA[0-9]+\b/i
+  const lines = raw.slice(1024, -1024).split('\n')
+  const middle = [
+    ...lines.filter((line) => risk.test(line)),
+    ...lines.filter((line) => !risk.test(line) && detail.test(line)),
+  ].join('\n')
+  return toUSVString(
+    '长报告已节选，未列出的检查不能视为通过。\n' +
+    raw.slice(0, 1024) + '\n[节选，风险优先]\n' + middle.slice(0, 1536) + '\n[节选]\n' + raw.slice(-1024),
+  )
+}
 
 export function scanJobs(r: Repo) {
   const history: Job[] = []

@@ -8,9 +8,49 @@ import { parseBrief } from '../dist/brief.js'
 import { decode, encode } from '../dist/catalog.js'
 import { capture } from '../dist/runtime.js'
 import { git, save, text } from '../dist/workspace.js'
-import { put, readJob, record, report } from '../dist/jobs.js'
+import { put, readJob, record, report, reportExcerpt } from '../dist/jobs.js'
 import { transition } from '../dist/lifecycle.js'
 import { command } from '../dist/invocation.js'
+
+test('退回两次只补同一任务的前次线索，不把轮数、平台重试或只读复查当成复发', (t) => {
+  const { r, c } = fixture(t)
+  const job = { role: 'build', task: 'bug.md', provider: 'codex', root: r.root }
+  const first = { ...job, id: randomUUID(), status: 'superseded', rounds: 1, reason: '旧假设' + '🐟'.repeat(300) }
+  const previous = { ...job, id: randomUUID(), status: 'superseded', previous: first.id, rounds: 2 }
+  put(r, first)
+  put(r, previous)
+  const prompt = (args = {}) =>
+    command(r, c, { ...job, previous: previous.id, reason: '当前原因', rounds: 2, ...args }, 'out', () => ['node']).at(-1)
+  const p = prompt()
+  assert.match(p, /旧假设.*…\n返工原因 当前原因/)
+  assert.ok(p.isWellFormed())
+  assert.match(p, /同一检查.*证伪.*独立事故.*correct/)
+  assert.match(p, /自测失败.*\[FAILED\].*必验项受阻.*\[BLOCKED\]/)
+  assert.doesNotMatch(prompt({ rounds: 1, attempts: 8 }), /旧假设/)
+  assert.doesNotMatch(prompt({ readOnly: true }), /旧假设|correct|证伪/)
+  assert.doesNotMatch(prompt({ previous: randomUUID() }), /旧假设/)
+  for (const change of [{ task: 'other.md' }, { root: 'other' }, { role: 'other' }, { rounds: 2 }]) {
+    put(r, { ...first, ...change })
+    assert.doesNotMatch(prompt(), /旧假设/)
+  }
+})
+
+test('自动收取限制长报告，优先展示风险，显式 wait 仍可读完整原文', (t) => {
+  const { r, call } = fixture(t)
+  const short = 'a'.repeat(4096)
+  assert.equal(reportExcerpt(short), short)
+  const raw = '开头' + '🐟'.repeat(1200) + '\n' + 'A1: pass\n'.repeat(500) + '\n未通过：导出缺列\n' +
+    '原始载荷' + 'y'.repeat(2000) + '结尾'
+  const out = reportExcerpt(raw)
+  assert.ok(out.length < 4096 && out.isWellFormed())
+  assert.match(out, /节选[\s\S]*开头[\s\S]*未通过：导出缺列[\s\S]*结尾/)
+  assert.doesNotMatch(out, /原始载荷/)
+  const id = randomUUID()
+  put(r, { id, root: r.root, status: 'review' })
+  save(report(r, id), raw)
+  assert.ok(call(['wait', id]).stdout.includes(raw))
+  assert.equal(text(report(r, id)), raw)
+})
 
 test('任务书中的示例不参与范围、验收、拆分和外部引用判断', () => {
   const real = '## 范围\n- `src/real.ts`\n负责路径：`src/real.ts`\nA1: 实测\n'

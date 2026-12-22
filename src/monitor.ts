@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { locked, text, type Repo } from './workspace.js'
 import {
   report,
+  reportExcerpt,
   cancelFile,
   readJob,
   put,
@@ -17,7 +18,7 @@ import { live, snapshot } from './runtime.js'
 
 const intervalMinutes = 20
 const interval = intervalMinutes * 60_000
-export const attemptLog = (r: Repo, j: Job) => path.join(r.state, 'runs', j.id + '.' + j.attempts + '.log')
+export const attemptLog = (r: Repo, j: Pick<Job, 'id' | 'attempts'>) => path.join(r.state, 'runs', j.id + '.' + j.attempts + '.log')
 
 // A status write, including this check itself, is not evidence that work progressed.
 export function lastActivity(r: Repo, j: Job) {
@@ -79,13 +80,13 @@ export function checkMessage(id: string, check: HealthCheck) {
   )
 }
 
-export async function inspectJob(r: Repo, id: string, silent = false) {
+export async function inspectJob(r: Repo, id: string, output: 'summary' | 'full' = 'summary') {
   const get = (): Job => readJob(record(r, id))
   let j = get()
   let lastCheck = 0
   let shown: string | undefined
   while (j.status === 'running') {
-    if (!silent && j.lastCheck && j.lastCheck.at !== shown) {
+    if (j.lastCheck && j.lastCheck.at !== shown) {
       console.error(checkMessage(id, j.lastCheck))
       shown = j.lastCheck.at
     }
@@ -115,6 +116,8 @@ export async function inspectJob(r: Repo, id: string, silent = false) {
   if (j.warning) console.warn(j.warning)
   if (!['review', 'done', 'accepted', 'rejected'].includes(j.status))
     throw Error(j.error || '后台进程已中断，请核对工作区后重新派发')
-  if (!silent) console.log(report(r, id) + '\n' + text(report(r, id)))
+  const filename = report(r, id)
+  const raw = text(filename)
+  console.log(filename + '\n' + (output === 'full' ? raw : reportExcerpt(raw)))
   return j
 }

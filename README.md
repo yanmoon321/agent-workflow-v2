@@ -121,7 +121,9 @@ agent-workflow status --pending --host claude
 | [correct](skills/correct/SKILL.md) 防止复发 | 导入和批处理又分别绕过了保存入口。找出共同原因，用旧例验证能挡住它。 |
 | [no-prose](skills/no-prose/SKILL.md) 精简 AI 指令 | 只读审查项目里的 AI 指令。哪些已有自动检查，哪些仍需保留？ |
 
-主会话按任务选择技能。日常检查无需运行模型对照实验。只有明确要求评测时才使用[盲评方法](skills/no-prose/references/evaluation.md)。技能不会自行提交、发布或推进 Comet 阶段。
+同一问题换了两种修法仍未通过同一检查，执行者先验证两种修法共同依赖的假设。已有证据确认两次独立事故根因相同，执行者在任务范围内用 `correct` 防复发。主会话沿用原来的复验步骤。[查看判定示例和报告规则](docs/integrations.md#返工时哪些内容会传给执行者)。
+
+日常检查无需运行模型对照实验。只有明确要求评测时才使用[盲评方法](skills/no-prose/references/evaluation.md)。技能不会自行提交、发布或推进 Comet 阶段。
 
 ## 我需要 Comet 吗？
 
@@ -159,6 +161,8 @@ agent-workflow status --pending --host claude
 ## 使用指南
 
 [平台接入与排查](docs/hosts.md) · [角色、模型和权限](docs/integrations.md) · [交接与历史检索](docs/history.md) · [升级与卸载](docs/upgrade.md)
+
+想了解外部任务的耗时、返工和用量，可在项目内运行 `agent-workflow stats`。[统计口径与数据范围](docs/hosts.md#查看执行效率与用量)
 
 团队可以通过 Git 共享任务书、模块索引、工作记录和交接。外部任务的详细报告、日志和个人偏好默认保存在本机。换电脑前，请把需要共享的结论写进[项目文档](docs/history.md#哪些文件适合提交)。
 

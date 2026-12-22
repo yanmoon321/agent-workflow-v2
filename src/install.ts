@@ -2,7 +2,6 @@ import { migrateIndex } from './catalog-migration.js'
 import { workerId } from './actor.js'
 import {
   upgradePlatformKeys,
-  hasConfig,
   hasYaml,
   saveProject,
   readProject,
@@ -25,6 +24,7 @@ import { config } from './config.js'
 import { roleDefaults } from './roles.js'
 import {
   type Repo,
+  hasConfig,
   file,
   git,
   text,

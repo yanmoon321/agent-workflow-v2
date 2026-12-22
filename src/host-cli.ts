@@ -1,29 +1,11 @@
-import { workerId } from './actor.js'
-import { checkParallel } from './ownership.js'
-import { assess } from './authority.js'
-import { hasConfig } from './yaml-config.js'
-import { latest, prepare } from './handoff.js'
-import { checkTask } from './policy.js'
-import { outstanding } from './jobs.js'
-import { overview } from './job-query.js'
-import { transition } from './lifecycle.js'
-import { official } from './comet.js'
-import { settings } from './settings.js'
-import { doctor } from './doctor.js'
-import { setup } from './setup.js'
+import { toolName, writeIntent } from './write-intent.js'
+import { childSession, workerId } from './actor.js'
 import * as fs from 'node:fs'
-import { type Repo, repo, file, text } from './workspace.js'
-import { config } from './config.js'
-import { type Stage } from './schema.js'
+import { type Repo, hasConfig, repo, file, text } from './workspace.js'
+import type { Stage } from './schema.js'
 import { hostArg } from './host-context.js'
-import { hostStatus } from './hosts.js'
-import { briefing, hostHook } from './session.js'
+import { hostStatus, launchTools, shells } from './hosts.js'
 import { backlog, reviewSkills, template, handoffPrompt, validate } from './docs.js'
-import { install, ensureHost } from './install.js'
-import { check, worktree } from './git-workflow.js'
-import { run } from './dispatch.js'
-import { worker } from './execution.js'
-import { inspectJob } from './monitor.js'
 
 export async function hostCommand(action: string, args: string[]) {
   if (action === 'hook') {
@@ -42,7 +24,13 @@ export async function hostCommand(action: string, args: string[]) {
       return
     }
     const host = h ?? 'codex'
-    const out = hostHook(r, undefined, host, event, !h)
+    // Only the standard coordinator shell can take the same no-write exit as hostHook.
+    // Legacy hooks may require confirmation. Workers also have recursive dispatch checks.
+    const name = toolName(event)
+    const read =
+      h && event.hook_event_name === 'PreToolUse' && !workerId() && !childSession(event) &&
+      shells.includes(name) && !launchTools(h).includes(name) && writeIntent(r, h, event, true).skip
+    const out = read ? {} : (await import('./session.js')).hostHook(r, undefined, host, event, !h)
     if (h === 'kiro' && typeof out !== 'string' && 'block' in out) {
       console.error(out.block)
       process.exitCode = 2
@@ -51,8 +39,11 @@ export async function hostCommand(action: string, args: string[]) {
     return
   }
   const r: Repo = repo()
+  if (action === 'stats') return (await import('./stats.js')).stats(r, args)
   if (['run', 'retry', 'doctor', 'config'].includes(action)) r.host = hostArg(args)
   if (['init', 'update', 'uninstall'].includes(action)) {
+    const { install } = await import('./install.js')
+    const { setup } = await import('./setup.js')
     const split = args.indexOf('--')
     const initComet = action === 'init' && args.includes('--comet')
     const cometArgs = initComet && split >= 0 ? args.splice(split).slice(1) : []
@@ -61,12 +52,12 @@ export async function hostCommand(action: string, args: string[]) {
     const claude =
       (platform >= 0 && cometArgs[platform + 1] === 'claude') || cometArgs.includes('--platform=claude')
     const result = install(r, action, args, action === 'init' ? await setup(r, args) : undefined, claude)
-    if (initComet && result !== 'deferred') return official(['init', ...cometArgs])
+    if (initComet && result !== 'deferred') return (await import('./comet.js')).official(['init', ...cometArgs])
     return
   }
-  if (action === 'assess') return assess(r, args)
-  if (action === 'config') return settings(r, args)
-  if (action === '_worker') return worker(r, args[0])
+  if (action === 'assess') return (await import('./authority.js')).assess(r, args)
+  if (action === 'config') return (await import('./settings.js')).settings(r, args)
+  if (action === '_worker') return (await import('./execution.js')).worker(r, args[0])
   if (action === 'template' || reviewSkills.includes(action))
     return console.log(template(r, action === 'template' ? args[0] : action))
   if (action === 'ensure' || action === 'status') {
@@ -80,12 +71,14 @@ export async function hostCommand(action: string, args: string[]) {
     if (ensure) {
       if (workerId()) throw Error('执行者不管理项目接入')
       args.push('--pending')
+      const { briefing } = await import('./session.js')
+      const { config } = await import('./config.js')
       extra.instructions = briefing(r, config(r), args.includes('--json'))
     }
     if (h || ensure) {
       extra.host = h
         ? ensure
-          ? ensureHost(r, h)
+          ? (await import('./install.js')).ensureHost(r, h)
           : hostStatus(r, h)
         : { state: 'unknown', message: '主会话按所在平台传 --host，已跳过写入' }
       if (!args.includes('--json')) {
@@ -93,13 +86,15 @@ export async function hostCommand(action: string, args: string[]) {
         if (ensure) console.log(extra.instructions)
       }
     }
-    return overview(r, args.includes('--json'), args, extra)
+    return (await import('./job-query.js')).overview(r, args.includes('--json'), args, extra)
   }
-  if (action === 'wait') return inspectJob(r, args[0])
+  if (action === 'wait') return (await import('./monitor.js')).inspectJob(r, args[0], 'full')
+  const { config } = await import('./config.js')
   const c = config(r)
   if (action === 'handoff') {
+    const { latest, prepare } = await import('./handoff.js')
     if (args.length) {
-      const job = outstanding(r)
+      const job = (await import('./jobs.js')).outstanding(r)
       if (job) console.warn('任务 ' + job.id + ' 尚未收尾。写入交接文档会影响工作区快照，请核对后再复验。')
       const p = prepare(r, c, args.join(' '))
       console.log(p.target)
@@ -117,14 +112,14 @@ export async function hostCommand(action: string, args: string[]) {
     return
   }
   if (['done', 'reject', 'retry', 'close', 'cancel'].includes(action)) {
-    return transition(r, c, action, args[0], args.slice(1))
+    return (await import('./lifecycle.js')).transition(r, c, action, args[0], args.slice(1))
   }
   if (action === 'backlog') return backlog(r, args)
   switch (action) {
     case 'doctor':
-      return doctor(r, c)
+      return (await import('./doctor.js')).doctor(r, c)
     case 'worktree':
-      return worktree(
+      return (await import('./git-workflow.js')).worktree(
         r,
         args[0],
         args[1],
@@ -132,14 +127,15 @@ export async function hostCommand(action: string, args: string[]) {
         c.preferences.checkUpstream,
       )
     case 'run':
-      return run(r, c, args[0], args[1], args.slice(2))
+      return (await import('./dispatch.js')).run(r, c, args[0], args[1], args.slice(2))
     case 'check-task':
-      if (args[0] === '--parallel') return checkParallel(r, args.slice(1))
+      if (args[0] === '--parallel') return (await import('./ownership.js')).checkParallel(r, args.slice(1))
       if (args.length !== 1) throw Error('check-task 每次检查一份任务书。并行分工只传分组路径。')
+      const { checkTask } = await import('./policy.js')
       checkTask(r, c, text(file(r.root, args[0])), console.warn)
       return
     case 'check':
-      return check(
+      return (await import('./git-workflow.js')).check(
         r,
         c,
         args[0] as Stage,
@@ -148,6 +144,7 @@ export async function hostCommand(action: string, args: string[]) {
           : '',
       )
     case 'validate': {
+      const { latest } = await import('./handoff.js')
       const kind = args[0] as 'guide' | 'handoff'
       const target = args[1] || (kind === 'handoff' ? latest(r, c) : c.documents[kind])
       const missing = validate(r, kind, target)

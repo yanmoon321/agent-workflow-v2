@@ -454,6 +454,18 @@ test('第二工作树复查策略错误时整组不得启动，预演与执行�
   }
 })
 
+test('外部自动收取只显示长报告节选，原件和显式收取不丢内容', (t) => {
+  const { f, exe, aw } = fixture(t)
+  save(f('task.md'), 'A1: work')
+  save(exe, `console.log('start' + '.'.repeat(2000) + 'payload' + '\\n风险：导出缺列\\n' + '.'.repeat(2500) + 'end')`)
+  const summary = aw('run', 'build', 'task.md', '--wait')
+  assert.match(summary, /长报告已节选[\s\S]*风险：导出缺列/)
+  assert.doesNotMatch(summary, /payload/)
+  const [job] = JSON.parse(aw('status', '--json')).jobs
+  assert.match(text(job.report), /payload/)
+  assert.match(aw('wait', job.id), /payload/)
+})
+
 test('外部写入与原生写入共用待复验范围保护，允许只读核验', (t) => {
   const { f, exe, aw, call } = fixture(t)
   save(f('task.md'), 'A1: work\n负责路径：src')

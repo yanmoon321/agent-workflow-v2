@@ -1,9 +1,10 @@
+import { platformId } from './host-context.js'
 import { checkYaml, jsonSchema, type Config } from './schema.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseDocument, isMap, isScalar, stringify } from 'yaml'
-import { file, meta, save, templates, text, type Repo } from './workspace.js'
-import { firstDetected, platformId } from './providers.js'
+import { file, projectYaml, projectJson, save, templates, text, type Repo } from './workspace.js'
+import { firstDetected } from './providers.js'
 
 type Dict = Record<string, any>
 const mapping = (value: unknown): value is Dict =>
@@ -13,10 +14,6 @@ export function settingKey(key: string) {
     .replace(/^(defaults|roles\.[^.]+)\.(?:primary|executor)$/, '$1.platform')
     .replace(/^providers\.gpt\./, 'providers.codex.')
 }
-export const projectYaml = (root: string) => file(root, meta + '/config.yaml')
-export const projectJson = (root: string) => file(root, meta + '/config.json')
-export const hasConfig = (root: string) =>
-  fs.existsSync(projectYaml(root)) || fs.existsSync(projectJson(root))
 export const localYaml = (r: Repo) => file(r.state, 'local.yaml')
 export const hasYaml = (r: Repo) => fs.existsSync(projectYaml(r.root))
 const oldLocal = (r: Repo) => file(r.state, 'local.json')

@@ -72,6 +72,7 @@ export function transition(r: Repo, c: Config, action: string, id: string, args:
       verifyProof(j, p, proof)
       verifyReviews(j, p, history)
       j.status = 'done'
+      j.confirmedAt = new Date().toISOString()
       j.evidence = proof
     } else throw Error('未知状态操作')
     put(r, j)

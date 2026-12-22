@@ -1,3 +1,4 @@
+import { platformId } from './host-context.js'
 import path from 'node:path'
 import { workerId } from './actor.js'
 import { data, readLocal, saveLocal, readProject, saveProject, settingKey } from './yaml-config.js'
@@ -6,7 +7,6 @@ import { resolveConfig, validateConfig } from './config.js'
 import { rolePolicy, roleDefaults } from './roles.js'
 import {
   builtin,
-  platformId,
   capabilities as describe,
   detected,
   registered,

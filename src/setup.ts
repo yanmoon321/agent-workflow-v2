@@ -1,9 +1,9 @@
-import { hasConfig, data, templateYaml, normalizeProject } from './yaml-config.js'
+import { data, templateYaml, normalizeProject } from './yaml-config.js'
 import { providerNames } from './providers.js'
 import { validateConfig } from './config.js'
 import { roleDefaults } from './roles.js'
 import { type Config } from './schema.js'
-import { type Repo } from './workspace.js'
+import { type Repo, hasConfig } from './workspace.js'
 
 export async function setup(r: Repo, args: string[]) {
   const index = args.indexOf('--config')

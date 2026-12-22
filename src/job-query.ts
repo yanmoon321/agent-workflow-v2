@@ -1,7 +1,6 @@
 import fs from 'node:fs'
 import { config } from './config.js'
-import { hasConfig } from './yaml-config.js'
-import { file, json, type Repo } from './workspace.js'
+import { file, json, hasConfig, type Repo } from './workspace.js'
 import { latest } from './handoff.js'
 import { byStart, displayedStatus, processState, pending, record, report, scanJobs, type Job } from './jobs.js'
 import { checkMessage, lastActivity } from './monitor.js'

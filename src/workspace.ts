@@ -11,6 +11,10 @@ export const templates = fileURLToPath(new URL('../templates/', import.meta.url)
 export const skillsDir = fileURLToPath(new URL('../skills/', import.meta.url))
 export const skill = path.join(skillsDir, 'agent-workflow')
 export const meta = '.agent-workflow'
+export const projectYaml = (root: string) => file(root, meta + '/config.yaml')
+export const projectJson = (root: string) => file(root, meta + '/config.json')
+export const hasConfig = (root: string) =>
+  fs.existsSync(projectYaml(root)) || fs.existsSync(projectJson(root))
 export const runtimeDir = meta + '/runtime'
 // Shared reviewable documents, machine data, and local runtime have different lifetimes.
 const workflow = 'docs/workflow'

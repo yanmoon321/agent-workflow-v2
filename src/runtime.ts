@@ -1,4 +1,5 @@
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFile, execFileSync, spawnSync } from 'node:child_process'
+import { promisify } from 'node:util'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { createHash } from 'node:crypto'
@@ -80,14 +81,18 @@ function deliveryInputs(owns: string[]) {
   return [...inputs]
 }
 
-function staged(r: Repo, omit: string[] = [], include?: string[]) {
-  const paths = [
+function staged(omit: string[] = [], include?: string[]) {
+  return [
+    'diff', '--cached', '--raw', '--no-abbrev', '-z',
     '--',
     ...(include ? include.map((p) => ':(top,literal)' + p) : ['.']),
     ...[runtimeDir, ...omit].map((p) => ':(top,exclude,literal)' + p),
   ]
-  return git(r.root, 'diff', '--cached', '--raw', '--no-abbrev', '-z', ...paths)
 }
+const changed = [
+  'ls-files', '--modified', '--deleted', '--others', '--exclude-standard',
+  '-z', '--', '.', ':(top,exclude,literal)' + runtimeDir,
+]
 function member(paths: string[]) {
   const scope = new Set(paths)
   return (name: string) => {
@@ -101,31 +106,33 @@ function member(paths: string[]) {
     return false
   }
 }
-export function capture(r: Repo, owns?: string[], phase: 'before' | 'after' | 'review' = 'after') {
-  const raw = staged(r)
+type Phase = 'before' | 'after' | 'review'
+export function capture(r: Repo, owns?: string[], phase: Phase = 'after') {
+  return project(r, owns, phase, git(r.root, ...staged()))
+}
+
+const exec = promisify(execFile)
+// Worker boundaries already await I/O. Keep synchronous callers inside dispatch.lock synchronous.
+export async function captureWorker(r: Repo, owns?: string[], phase: Phase = 'after') {
+  const read = (args: string[]) =>
+    exec('git', ['-C', r.root, ...args], { windowsHide: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  const [index, files] = await Promise.all([read(staged()), read(changed)])
+  return project(r, owns, phase, index.stdout, files.stdout)
+}
+
+function project(r: Repo, owns: string[] | undefined, phase: Phase, raw: string, names?: string) {
   const digest = (index: string) => createHash('sha256').update(index).update('\0')
   const full = digest(raw)
   // Staged renames crossing scopes must be evaluated by Git with the corresponding pathspec.
   const exclude = owns?.length && phase !== 'review' ? member(owns) : undefined
-  const outside = exclude ? digest(raw ? staged(r, owns) : '') : undefined
+  const outside = exclude ? digest(raw ? git(r.root, ...staged(owns)) : '') : undefined
   const paths = owns?.length && phase !== 'before' ? deliveryInputs(owns) : undefined
   const include = paths && member(paths)
   // Git emits the complete literal paths (including both sides of renames) with -z.
   // Avoid expanding every possible ancestor config into the Windows command line.
   const stagedInputs = raw && paths ? paths.filter((p) => raw.includes(p)) : []
-  const delivery = paths ? digest(stagedInputs.length ? staged(r, [], stagedInputs) : '') : undefined
-  const names = git(
-    r.root,
-    'ls-files',
-    '--modified',
-    '--deleted',
-    '--others',
-    '--exclude-standard',
-    '-z',
-    '--',
-    '.',
-    ':(top,exclude,literal)' + runtimeDir,
-  )
+  const delivery = paths ? digest(stagedInputs.length ? git(r.root, ...staged([], stagedInputs)) : '') : undefined
+  names ??= git(r.root, ...changed)
   const buf = Buffer.allocUnsafe(128 * 1024)
   for (const n of new Set(names.split('\0').filter(Boolean))) {
     const p = path.join(r.root, n),

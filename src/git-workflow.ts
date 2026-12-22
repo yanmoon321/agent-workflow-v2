@@ -2,9 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { type Config, type Stage, stages } from './schema.js'
-import { type Repo, git, text, save, meta, records } from './workspace.js'
+import { type Repo, hasConfig, git, text, save, meta, records } from './workspace.js'
 import { managedSkillDoc } from './skills.js'
-import { hasConfig } from './yaml-config.js'
 
 export function gitHooks(r: Repo, remove: boolean) {
   for (const stage of stages) {

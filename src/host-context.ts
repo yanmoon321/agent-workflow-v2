@@ -1,4 +1,4 @@
-import { platformId } from './providers.js'
+export const platformId = (id: string) => (id === 'gpt' ? 'codex' : id)
 
 // Host = the application driving this session. Never infer it from the list of workers.
 export const files = {

@@ -10,9 +10,9 @@ import { rule } from './docs.js'
 import { locked, type Repo } from './workspace.js'
 import { type Config } from './schema.js'
 import { covers, pendingConflict } from './ownership.js'
-import { sessionKey, shellCommand, toolArguments, writeIntent } from './write-intent.js'
+import { sessionKey, shellCommand, toolArguments, toolName, writeIntent } from './write-intent.js'
 import { coordinate, coordinationPath } from './authority.js'
-import { rolePolicy } from './roles.js'
+import { repairRule, reportRule, rolePolicy } from './roles.js'
 import { detected } from './providers.js'
 
 export const workerRule = '你是执行者，只执行收到的任务书，跳过主会话的接手、接入与派发步骤。'
@@ -74,9 +74,6 @@ function deny(h: Host, reason: string) {
       }
   }
 }
-function toolName(event: any) {
-  return event.tool_name ?? event.toolName ?? event.toolCall?.name ?? event.tool
-}
 export function hostHook(r: Repo, c: Config | undefined, h: Host, i: any, legacy = false) {
   // Standard read hooks need no provider discovery. Never skip legacy confirmation or write validation.
   const settings = () => (c ??= config(r, launchTools(h).includes(toolName(i)) ? h : undefined))
@@ -86,10 +83,13 @@ export function hostHook(r: Repo, c: Config | undefined, h: Host, i: any, legacy
   if (legacy && (ev === 'pretooluse' || ev === 'beforetool'))
     i = { ...i, hook_event_name: 'PreToolUse', tool_name: toolName(i), tool_input: toolArguments(i) }
   const child = childSession(i)
-  const worker = !!workerId() || child
+  const external = workerId()
+  const worker = !!external || child
   if (ev === 'sessionstart' || ev === 'agentspawn') {
     settings()
-    if (worker) return context(h, workerRule)
+    // External workers already receive role-specific instructions in their invocation.
+    if (external) return context(h, workerRule)
+    if (child) return context(h, workerRule + repairRule + reportRule)
     try {
       observed(r, h)
     } catch {

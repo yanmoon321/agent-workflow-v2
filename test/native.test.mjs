@@ -193,6 +193,11 @@ test('原生任务按任务书分工，无额外路径命令、租约或派发�
   const parent = JSON.stringify(
     hook({ hookEventName: 'SessionStart', rootConversationId: 'm', conversationId: 'm' }),
   )
+  const child = JSON.stringify(
+    hook({ hookEventName: 'SessionStart', rootConversationId: 'm', conversationId: 'child' }),
+  )
+  assert.match(child, /同一检查.*证伪.*独立事故.*correct.*证据位置/)
+  assert.doesNotMatch(parent, /证伪|独立事故|correct/)
   for (const rule of [
     /任务书：/,
     /角色：/,

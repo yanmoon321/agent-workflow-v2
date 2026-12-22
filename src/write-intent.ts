@@ -39,6 +39,9 @@ function destinations(line: string) {
   }
   return result
 }
+export function toolName(event: any) {
+  return event.tool_name ?? event.toolName ?? event.toolCall?.name ?? event.tool
+}
 export function toolArguments(event: any) {
   const raw =
     event.tool_input ?? event.toolCall?.args ?? event.toolArgs ?? event.toolInput ?? event.args ?? {}
